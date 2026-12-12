@@ -54,6 +54,39 @@ test('声音混音兼容旧存档，支持指定曲目与本地音乐通道隔�
   assert.equal(ctrl.mix.channels.local.on, false)
 })
 
+test('自定义预设会保留参数，切到其他预设再切回自定义时完整恢复', () => {
+  const d = defaults()
+  const ctrl = mixer(d)
+  ctrl.selectSong('study')
+  ctrl.mix.auto = true
+  ctrl.mix.muted = true
+  ctrl.mix.channels.rain.on = true
+  ctrl.mix.channels.rain.volume = 0.28
+  d.settings.ambience = false
+  d.settings.volume = 0.72
+  ctrl.persist()
+
+  selectPreset(ctrl.mix, d.settings, 'study')
+  selectPreset(ctrl.mix, d.settings, 'pier')
+  assert.equal(ctrl.mix.song, 'auto')
+  assert.equal(ctrl.mix.channels.jazz.on, true)
+  assert.equal(d.settings.ambience, true)
+
+  // Reloading while on a built-in preset must keep the saved custom snapshot intact.
+  const reloaded = mixPrefs(JSON.parse(JSON.stringify(ctrl.mix)))
+  selectPreset(reloaded, d.settings, 'custom')
+  assert.equal(reloaded.preset, 'custom')
+  assert.equal(reloaded.song, 'study')
+  assert.equal(reloaded.auto, true)
+  assert.equal(reloaded.muted, true)
+  assert.equal(reloaded.channels.lofi.on, true)
+  assert.equal(reloaded.channels.jazz.on, false)
+  assert.equal(reloaded.channels.rain.on, true)
+  assert.equal(reloaded.channels.rain.volume, 0.28)
+  assert.equal(d.settings.ambience, false)
+  assert.equal(d.settings.volume, 0.72)
+})
+
 test('本地音频歌单支持筛选、添加、切换、循环模式与移除', async () => {
   assert.equal(cleanTrackName('/Users/me/Music/01. Midnight Rain.mp3'), '01. Midnight Rain')
   assert.equal(isAudioFile({ name: 'demo.flac', type: '' }), true)

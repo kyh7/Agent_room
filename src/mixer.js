@@ -34,28 +34,67 @@ const escapeHtml = (s) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
   )
 
-export function mixPrefs(raw) {
+function parseChannels(raw) {
   const channels = {}
   for (const k of kinds) {
-    const old = raw?.channels?.[k]
+    const old = raw?.[k]
     const volume = old?.volume
     channels[k] = {
       on: typeof old?.on === 'boolean' ? old.on : !['chime', 'tick', 'jazz', 'lofi', 'local'].includes(k),
       volume: Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : musical(k) ? 0.66 : 0.54
     }
   }
+  return channels
+}
+function parseCustom(raw) {
+  if (!raw || typeof raw !== 'object') return null
   return {
-    channels,
+    channels: parseChannels(raw.channels),
+    song: Object.hasOwn(songOptions, raw.song) ? raw.song : 'auto',
+    auto: raw.auto !== false,
+    muted: raw.muted === true,
+    music: typeof raw.music === 'boolean' ? raw.music : undefined,
+    ambience: typeof raw.ambience === 'boolean' ? raw.ambience : undefined,
+    volume: Number.isFinite(raw.volume) && raw.volume >= 0 && raw.volume <= 1 ? raw.volume : undefined
+  }
+}
+function snapshot(mix, s) {
+  return {
+    channels: Object.fromEntries(kinds.map((k) => [k, { ...mix.channels[k] }])),
+    song: mix.song,
+    auto: mix.auto,
+    muted: mix.muted,
+    music: s?.music,
+    ambience: s?.ambience,
+    volume: s?.volume
+  }
+}
+export function mixPrefs(raw) {
+  return {
+    channels: parseChannels(raw?.channels),
     muted: raw?.muted === true,
     auto: raw?.auto !== false,
     preset: Object.hasOwn(recipes, raw?.preset) ? raw.preset : 'custom',
-    song: Object.hasOwn(songOptions, raw?.song) ? raw.song : 'auto'
+    song: Object.hasOwn(songOptions, raw?.song) ? raw.song : 'auto',
+    custom: parseCustom(raw?.custom)
   }
 }
 export function selectPreset(mix, s, k) {
+  if (mix.preset === 'custom' && k !== 'custom') mix.custom = snapshot(mix, s)
   mix.preset = k
   if (k === 'custom') {
-    mix.auto = false
+    if (mix.custom) {
+      for (const name of kinds) Object.assign(mix.channels[name], mix.custom.channels[name])
+      mix.song = mix.custom.song
+      mix.auto = mix.custom.auto
+      mix.muted = mix.custom.muted
+      if (typeof mix.custom.music === 'boolean') s.music = mix.custom.music
+      if (typeof mix.custom.ambience === 'boolean') s.ambience = mix.custom.ambience
+      if (Number.isFinite(mix.custom.volume)) s.volume = mix.custom.volume
+    } else {
+      mix.auto = false
+      mix.custom = snapshot(mix, s)
+    }
     return
   }
   const list = recipes[k][1]
@@ -95,6 +134,7 @@ export function mixer(data, local) {
   } catch {}
   const mix = mixPrefs(raw)
   function persist() {
+    if (mix.preset === 'custom') mix.custom = snapshot(mix, data.settings)
     try {
       localStorage.setItem(key, JSON.stringify(mix))
     } catch {}
