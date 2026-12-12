@@ -1,0 +1,347 @@
+import ServiceManagement
+import SwiftUI
+
+final class Model: ObservableObject {
+  @Published var room: Room?
+  @Published var page = "main"
+  @Published var error = ""
+  @Published var connected = false
+  @Published var screenSeconds = 0
+  @Published var usageSaveFailed = false
+  @Published var login = SMAppService.mainApp.status == .enabled
+  @Published var minutes = 25
+  @Published var animate = !UserDefaults.standard.bool(forKey: "still") {
+    didSet {
+      UserDefaults.standard.set(!animate, forKey: "still")
+      refresh?()
+    }
+  }
+  @Published var sound = UserDefaults.standard.bool(forKey: "sound") {
+    didSet { UserDefaults.standard.set(sound, forKey: "sound") }
+  }
+  var refresh: (() -> Void)?
+  let channel = Channel()
+  func act(_ action: String) {
+    channel.send(["op": "act", "action": action])
+    page = "main"
+  }
+  func timer(_ op: String) {
+    channel.send(["op": op, "id": room?.event.id ?? -1, "kind": "focus", "minutes": minutes])
+  }
+  func setLogin(_ on: Bool) {
+    do {
+      if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+      if SMAppService.mainApp.status == .requiresApproval {
+        SMAppService.openSystemSettingsLoginItems()
+      }
+    } catch { self.error = "请先将 BULE 放进「应用程序」，再检查登录项权限。" }
+    login = SMAppService.mainApp.status == .enabled
+  }
+}
+
+private struct Hover: ButtonStyle {
+  @State private var over = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.padding(.horizontal, 9).frame(height: 33)
+      .background(
+        RoundedRectangle(cornerRadius: 8).fill(
+          Color.primary.opacity(configuration.isPressed ? 0.13 : over ? 0.07 : 0))
+      )
+      .contentShape(Rectangle()).onHover { over = $0 }
+  }
+}
+struct Panel: View {
+  @ObservedObject var model: Model
+  @Environment(\.accessibilityReduceMotion) var reduce
+  let honey = Color(red: 1, green: 0.80, blue: 0.48)
+  var room: Room? { model.room }
+  var duration: String {
+    let n = room?.today ?? 0
+    if n < 60 { return "\(n) 分钟" }
+    return "\(n/60) 小时" + (n % 60 == 0 ? "" : " \(n%60) 分")
+  }
+  var sky: String {
+    switch room?.weather {
+    case "snow": return "cloud.snow.fill"
+    case "rain": return "cloud.rain.fill"
+    case "fog": return "cloud.fog.fill"
+    case "storm": return "cloud.bolt.rain.fill"
+    default: return "sun.max.fill"
+    }
+  }
+  var title: String {
+    switch model.page {
+    case "play": return "和 BULE 互动"
+    case "journal": return "今天的足迹"
+    case "prefs": return "偏好设置"
+    default: return "BULE’s Little Room"
+    }
+  }
+  private func rowLabel(_ icon: String, _ name: String) -> some View {
+    HStack(spacing: 10) {
+      Image(systemName: icon).frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
+      Text(name)
+      Spacer(minLength: 8)
+    }
+  }
+  func row(_ icon: String, _ name: String, arrow: Bool = true, run: @escaping () -> Void)
+    -> some View
+  {
+    Button(action: run) {
+      HStack(spacing: 0) {
+        rowLabel(icon, name)
+        if arrow {
+          Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+        }
+      }
+    }.buttonStyle(Hover())
+  }
+  var body: some View {
+    VStack(spacing: 7) {
+      HStack(spacing: model.page == "prefs" ? 10 : nil) {
+        if model.page != "main" {
+          Button {
+            model.page = "main"
+          } label: {
+            Image(systemName: "chevron.left").frame(
+              width: model.page == "prefs" ? 19 : 20, height: 20)
+          }.buttonStyle(.plain).help("返回")
+        } else {
+          Image(systemName: "cloud.fill").foregroundStyle(.secondary)
+        }
+        Text(title).font(.system(size: 15, weight: .bold, design: .rounded))
+        Spacer()
+        if model.page == "main" {
+          Image(systemName: sky)
+          Text(room?.clock ?? "··:··").monospacedDigit().font(.caption)
+        }
+      }.padding(.horizontal, model.page == "prefs" ? 9 : 7).frame(height: 28)
+      if !model.error.isEmpty {
+        Text(model.error).font(.caption).foregroundStyle(.orange).fixedSize(
+          horizontal: false, vertical: true)
+      }
+      switch model.page {
+      case "prefs": preferences
+      case "journal": journal
+      case "play": play
+      default: main
+      }
+    }.font(.system(size: 13)).padding(13).frame(width: 308)
+      .background(.ultraThinMaterial)
+  }
+  var banner: some View {
+    HStack(spacing: 7) {
+      TimelineView(.animation(minimumInterval: 0.1, paused: reduce || !model.animate)) { context in
+        Image(
+          nsImage: Portrait.draw(
+            room, reduce || !model.animate ? 0 : context.date.timeIntervalSince1970, size: 79)
+        ).shadow(color: .black.opacity(0.14), radius: 4, y: 3)
+      }.frame(width: 83)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(model.connected ? "BULE " + (room?.label ?? "") : "正在回到小屋…").font(
+          .system(size: 14, weight: .semibold))
+        Text(room?.greeting?.message ?? room?.occasion ?? phrase).font(.caption).foregroundStyle(
+          honey
+        ).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+    }.padding(.horizontal, 8).frame(height: 86).foregroundStyle(.white)
+      .background {
+        ZStack {
+          LinearGradient(
+            colors: [
+              Color(red: 0.14, green: 0.16, blue: 0.31), Color(red: 0.26, green: 0.32, blue: 0.52),
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+          ForEach(0..<17, id: \.self) { i in
+            Circle().fill(.white.opacity(0.48)).frame(width: i % 4 == 0 ? 2 : 1).position(
+              x: CGFloat((i * 73 + 21) % 275), y: CGFloat((i * 29 + 12) % 83))
+          }
+          Image(systemName: "sparkle").font(.caption2).foregroundStyle(honey).offset(x: -65, y: -26)
+        }.clipShape(RoundedRectangle(cornerRadius: 14))
+      }
+  }
+  var phrase: String {
+    switch room?.event.action {
+    case "sleep", "rest": return "书签夹好了，再睡五分钟……"
+    case "read", "study": return "这一页，留给你一起读。"
+    case "drink": return "才没有特意给你留一杯呢。"
+    case "focus": return "你写你的，我翻书轻一点。"
+    case "pause": return "回来时，接着这一页就好。"
+    case "celebrate": return "这一轮，我们做到了！"
+    case "wake": return "唔……我可没睡过头。"
+    case "happy", "shy": return "小心，我的眼镜要歪啦。"
+    case "watch" where room?.weather == "rain": return "雨声里，好像藏着一句诗。"
+    default: return "给你留了靠窗的位置。"
+    }
+  }
+  private func statistic(_ icon: String, _ title: String, _ value: String) -> some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 4) {
+        Image(systemName: icon).accessibilityHidden(true)
+        Text(title)
+      }.font(.caption).foregroundStyle(.secondary)
+      Text(value).font(.system(size: 14, weight: .semibold, design: .rounded))
+        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.82)
+    }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+  }
+  private var statistics: some View {
+    HStack(spacing: 0) {
+      statistic("heart", "相伴天数", "\(room?.days ?? 0) 天")
+      Divider().frame(height: 24)
+      statistic("timer", "今日专注", duration)
+      Divider().frame(height: 24)
+      statistic("desktopcomputer", "今日在屏前", ScreenUsage.clock(model.screenSeconds))
+        .help("今天使用 Mac 的时长（时:分:秒）。BULE 运行时统计，锁屏、休眠或连续 5 分钟无操作后暂停。")
+    }.padding(.vertical, 5)
+  }
+  var main: some View {
+    Group {
+      banner
+      statistics
+      if model.usageSaveFailed {
+        Text("屏前时长暂未保存，正在重试").font(.caption).foregroundStyle(.orange)
+      }
+      focus.disabled(!model.connected)
+      Divider()
+      VStack(spacing: 0) {
+        row("house", "回到小屋", arrow: false) {
+          model.channel.send([
+            "op": "home", "root": Config.resources.appendingPathComponent("web").path,
+            "port": Config.port,
+          ])
+        }.disabled(!model.connected)
+        row("hand.wave", "和 BULE 互动") { model.page = "play" }.disabled(
+          room?.timer != nil || !model.connected)
+        row("book.closed", "查看今天的足迹") { model.page = "journal" }
+        row("gearshape", "偏好设置") { model.page = "prefs" }
+      }
+      Divider()
+      goodnight
+    }
+  }
+  private var goodnight: some View {
+    row("moon.stars", "和 BULE 说晚安", arrow: false) { NSApp.terminate(nil) }
+      .help("关闭菜单栏应用，保留小屋和专注进度")
+      .accessibilityHint("关闭菜单栏应用")
+  }
+  @ViewBuilder var focus: some View {
+    if let timer = room?.timer {
+      TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        VStack(spacing: 7) {
+          HStack {
+            Text(timer.text(ctx.date)).font(.title3.monospacedDigit().bold())
+            Text(timer.kind == "focus" ? "专注" : "休息").foregroundStyle(.secondary)
+            Spacer()
+            Button(timer.paused > 0 ? "继续" : "暂停") {
+              model.timer(timer.paused > 0 ? "resume" : "pause")
+            }
+            Button("结束") { model.timer("stop") }
+          }
+          ProgressView(value: max(0, 1 - timer.remaining(ctx.date) / Double(timer.minutes * 60)))
+            .tint(.orange)
+        }.padding(.horizontal, 6)
+      }
+    } else {
+      HStack {
+        Button {
+          model.timer("start")
+        } label: {
+          Label("开始专注", systemImage: "timer").fontWeight(.medium).frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent).tint(Color(red: 0.30, green: 0.38, blue: 0.63))
+        Picker("", selection: $model.minutes) {
+          ForEach([1, 5, 15, 25, 45, 60, 90, 120], id: \.self) { Text("\($0) 分钟").tag($0) }
+        }.labelsHidden().frame(width: 98)
+      }.controlSize(.large)
+    }
+  }
+  var play: some View {
+    VStack(spacing: 2) {
+      banner.padding(.bottom, 6)
+      ForEach(
+        [
+          ["heart", "摸摸头", "happy"], ["sunrise", "叫醒它", "wake"], ["book", "读书", "read"],
+          ["cup.and.saucer", "喝热可可", "drink"], ["moon", "睡觉", "sleep"], ["cloud", "看看窗外", "watch"],
+          ["leaf", "浇花", "water"],
+        ], id: \.self
+      ) { item in
+        row(item[0], item[1], arrow: false) { model.act(item[2]) }
+      }.disabled(room?.timer != nil || !model.connected)
+    }
+  }
+  var journal: some View {
+    let entries = room?.journal ?? []
+    return ScrollView {
+      LazyVStack(alignment: .leading, spacing: 12) {
+        Text((room?.day ?? "") + " · 香港时间").foregroundStyle(.secondary)
+        if entries.isEmpty { Text("今天的第一页，还在等你。") }
+        ForEach(entries.indices, id: \.self) { i in
+          let e = entries[i]
+          HStack(alignment: .top) {
+            Text(Self.formatter.string(from: Date(timeIntervalSince1970: e.at / 1000)))
+              .monospacedDigit().foregroundStyle(.secondary)
+            Text(e.text).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+    }.frame(height: 302)
+  }
+  static let formatter: DateFormatter = {
+    let f = DateFormatter()
+    f.timeZone = TimeZone(secondsFromGMT: 28800)
+    f.dateFormat = "HH:mm"
+    return f
+  }()
+  private func preferenceSwitch(_ icon: String, _ name: String, isOn: Binding<Bool>) -> some View {
+    Toggle(isOn: isOn) { rowLabel(icon, name) }
+      .toggleStyle(.switch)
+      .padding(.horizontal, 9)
+      .frame(height: 37)
+  }
+  var preferences: some View {
+    VStack(spacing: 0) {
+      preferenceSwitch(
+        "power.circle", "登录时自动启动", isOn: Binding(get: { model.login }, set: model.setLogin))
+      preferenceSwitch("sparkles", "菜单栏动画", isOn: $model.animate)
+      preferenceSwitch("bell", "专注完成提示音", isOn: $model.sound)
+      Divider().padding(.vertical, 7)
+      preferenceSwitch(
+        "pawprint", "自由探索",
+        isOn: Binding(
+          get: { room?.settings.auto ?? false },
+          set: { model.channel.send(["op": "settings", "auto": $0]) }))
+      HStack(spacing: 0) {
+        rowLabel("cloud.sun", "小屋天气")
+        Picker(
+          "小屋天气",
+          selection: Binding(
+            get: { room?.settings.weather ?? "auto" },
+            set: { model.channel.send(["op": "settings", "weather": $0]) })
+        ) {
+          Text("自动").tag("auto")
+          Text("晴朗").tag("clear")
+          Text("下雨").tag("rain")
+          Text("飘雪").tag("snow")
+          Text("雷雨").tag("storm")
+          Text("雾天").tag("fog")
+        }.labelsHidden().fixedSize()
+      }.padding(.horizontal, 9).frame(height: 37)
+      preferenceSwitch(
+        "clock", "跟随香港时间",
+        isOn: Binding(
+          get: { room?.settings.fixedMinute == -1 },
+          set: { on in
+            let parts = room?.clock.split(separator: ":").compactMap { Int($0) } ?? []
+            if parts.count == 2 {
+              model.channel.send([
+                "op": "settings", "fixedMinute": on ? -1 : parts[0] * 60 + parts[1],
+              ])
+            }
+          }))
+      Divider().padding(.vertical, 7)
+      row("folder", "查看本地存档", arrow: false) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: Config.directory))
+      }
+      goodnight
+    }
+  }
+}

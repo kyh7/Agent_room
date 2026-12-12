@@ -1,0 +1,230 @@
+#ui > :is(header, #top, nav, #status, #zoom, #session),
+#notice,
+#bubble,
+#immersive {
+  transition:
+    opacity 0.55s,
+    visibility 0.55s;
+}
+body.immersed #ui > :is(header, #top, nav, #status, #zoom, #session),
+body.immersed #notice,
+body.quiet #bubble,
+body:not(.immersed) #immersive {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none !important;
+}
+body.immersed #ui * {
+  pointer-events: none !important;
+}
+#immersive,
+#fade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+body.noCursor,
+body.noCursor * {
+  cursor: none !important;
+}
+#fade {
+  background: #010410;
+  opacity: 0;
+  transition: opacity 0.48s;
+}
+#minimal {
+  position: absolute;
+  text-align: center;
+  line-height: 1.62;
+  color: #ffefd7;
+  text-shadow:
+    0 2px 12px #06122b8a,
+    0 1px 3px #08182e94;
+  font-size: calc(var(--size) * clamp(12px, 1vw, 19px));
+  letter-spacing: 0.045em;
+  transition:
+    opacity 0.6s,
+    color 2s,
+    transform 9s;
+  max-width: min(86vw, 32em);
+}
+#immersive:not(.inactive) #minimal[data-corner='br'] {
+  bottom: max(17vh, 148px);
+}
+@media (max-width: 620px) {
+  #immersive:not(.inactive) #minimal[data-corner='bl'] {
+    bottom: max(17vh, 148px);
+  }
+}
+#minimal.day {
+  color: #f5fcff;
+}
+#minimal time {
+  display: block;
+  line-height: 1.12;
+  font-weight: 450;
+  font-size: 3.86em;
+  letter-spacing: 0.025em;
+  margin-bottom: 0.11em;
+}
+#minimal[data-corner^='t'] {
+  top: 6vh;
+}
+#minimal[data-corner^='b'] {
+  bottom: 6vh;
+}
+#minimal[data-corner$='l'] {
+  left: 4vw;
+}
+#minimal[data-corner$='r'] {
+  right: 4vw;
+}
+#leftTime {
+  font-size: 1.35em;
+  margin-top: 0.42em;
+  font-variant-numeric: tabular-nums;
+}
+#floating,
+#filmTools {
+  pointer-events: auto;
+  position: absolute;
+  right: max(16px, 2.35vw);
+  bottom: max(22px, env(safe-area-inset-bottom), 3.4vh);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 9px;
+  border-radius: 28px;
+  border: 1px solid #c4ddff30;
+  box-shadow: 0 6px 20px #07102533;
+  background: #14233eb0;
+  backdrop-filter: blur(16px);
+  transition:
+    opacity 0.4s,
+    visibility 0.4s;
+}
+#filmTools {
+  bottom: calc(max(22px, env(safe-area-inset-bottom), 3.4vh) + 62px);
+}
+#filmTools:empty {
+  display: none;
+}
+#immersive.inactive :is(#floating, #filmTools) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+#immersive button {
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+}
+#immersive button:hover {
+  background: #e8efff24;
+}
+#immersive [aria-pressed='true'] {
+  color: var(--gold);
+}
+#immersive select {
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+#immersive option {
+  background: #132442;
+}
+.immersed #room {
+  cursor: default;
+}
+body.focusing #top {
+  display: flex;
+}
+.focusing #top button:not([data-action='immerse']) {
+  display: none;
+}
+.prefs {
+  border-bottom: 1px solid var(--line);
+}
+.prefs summary {
+  padding: 13px 3px;
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--gold);
+}
+.prefs .row {
+  height: 42px;
+  font-size: 13px;
+}
+.prefs select {
+  margin-left: auto;
+}
+.prefs input[type='checkbox'] {
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  background: #506688;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background 0.24s;
+}
+.prefs input[type='checkbox']:before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin: 3px;
+  background: #fff;
+  transition: transform 0.24s;
+}
+.prefs input[type='checkbox']:checked {
+  background: var(--gold);
+}
+.prefs input[type='checkbox']:checked:before {
+  background: #513820;
+  transform: translateX(14px);
+}
+.hint {
+  font-size: 12px;
+  margin: 12px 0;
+}
+@media (max-width: 520px) {
+  #top {
+    gap: 3px;
+    right: 9px;
+  }
+  #top .round {
+    width: 31px;
+    height: 31px;
+  }
+  #brand h1 {
+    font-size: clamp(13px, 4.3vw, 19px);
+  }
+  #brand {
+    gap: 4px;
+  }
+  #brand img {
+    width: 24px;
+  }
+  #minimal {
+    font-size: calc(var(--size) * 11px);
+  }
+}
+@media (max-width: 359px) {
+  #top .round {
+    width: 27px;
+    height: 27px;
+  }
+  #brand img {
+    display: none;
+  }
+}
+.track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.track input {
+  margin: 0;
+}
