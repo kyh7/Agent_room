@@ -129,7 +129,7 @@ async function home(root, port) {
           'Content-Type': types[path.split('.').at(-1)],
           'X-Frame-Options': 'DENY',
           'Content-Security-Policy':
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
           'Cache-Control': 'no-cache'
         })
         res.end(

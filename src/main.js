@@ -69,7 +69,21 @@ function save() {
     stored = false
   }
 }
-const sound = audio(data)
+function refreshSoundPanel() {
+  if (panel !== 'sound') return
+  const open = Array.from(dialog.querySelectorAll('details'), (el) => el.open)
+  const top = dialog.scrollTop
+  openPanel('sound')
+  dialog.querySelectorAll('details').forEach((el, i) => {
+    if (open[i] !== undefined) el.open = open[i]
+  })
+  dialog.scrollTop = top
+}
+const sound = audio(data, () => {
+  syncButtons()
+  refreshSoundPanel()
+})
+window.buleAudio = sound.local
 function log(text, at) {
   if (sync.live) return
   record(data, text, at)
@@ -528,7 +542,21 @@ function action(id, key) {
 }
 $('#ui').addEventListener('click', (event) => {
   const b = event.target.closest('button')
-  if (b) action(b.dataset.action, b.dataset.key)
+  if (b?.dataset.local) {
+    const op = b.dataset.local
+    if (op === 'pick') dialog.querySelector('[data-local=files]')?.click()
+    else if (op === 'prev') sound.local.prev()
+    else if (op === 'next') sound.local.next()
+    else if (op === 'toggle') sound.local.togglePlay()
+    else if (op === 'loop') sound.local.cycleLoop()
+    else if (op === 'select') sound.local.select(b.dataset.id)
+    else if (op === 'remove') sound.local.remove(b.dataset.id)
+    else if (op === 'clear') sound.local.clear()
+    save()
+    syncButtons()
+    return
+  }
+  if (b && b.dataset.action) action(b.dataset.action, b.dataset.key)
   else if (event.target === dialog) {
     const r = dialog.getBoundingClientRect()
     if (
@@ -551,13 +579,8 @@ dialog.addEventListener('input', (event) => {
     sound.update()
     save()
     syncButtons()
-    if (field.type !== 'range') {
-      const open = Array.from(dialog.querySelectorAll('details'), (el) => el.open)
-      const top = dialog.scrollTop
-      openPanel('sound')
-      dialog.querySelectorAll('details').forEach((el, i) => (el.open = open[i]))
-      dialog.scrollTop = top
-    } else if (field.dataset.channel) dialog.querySelector('[data-mix=preset]').value = 'custom'
+    if (field.type !== 'range') refreshSoundPanel()
+    else if (field.dataset.channel) dialog.querySelector('[data-mix=preset]').value = 'custom'
     return
   }
   if (field.dataset.pref)
@@ -573,10 +596,40 @@ dialog.addEventListener('input', (event) => {
   sound.update()
   save()
 })
+async function importLocalAudio(files) {
+  const added = await sound.local.addFiles(files)
+  save()
+  syncButtons()
+  refreshSoundPanel()
+  notify(added.length ? '已添加 ' + added.length + ' 首本地音乐' : '请选择支持的音频文件')
+}
 dialog.addEventListener('change', (event) => {
+  if (event.target.dataset.local === 'files') {
+    if (event.target.files?.length) importLocalAudio(event.target.files)
+    event.target.value = ''
+    return
+  }
   if (event.target.type !== 'time' || !event.target.value) return
   data.settings.fixedMinute = event.target.valueAsNumber / 60000
   refreshEnvironment()
+})
+dialog.addEventListener('dragover', (event) => {
+  const zone = event.target.closest('.localAudio')
+  if (!zone) return
+  event.preventDefault()
+  zone.querySelector('.localDrop')?.classList.add('over')
+})
+dialog.addEventListener('dragleave', (event) => {
+  const zone = event.target.closest('.localAudio')
+  if (zone && !zone.contains(event.relatedTarget))
+    zone.querySelector('.localDrop')?.classList.remove('over')
+})
+dialog.addEventListener('drop', (event) => {
+  const zone = event.target.closest('.localAudio')
+  if (!zone) return
+  event.preventDefault()
+  zone.querySelector('.localDrop')?.classList.remove('over')
+  if (event.dataTransfer?.files?.length) importLocalAudio(event.dataTransfer.files)
 })
 function tap(x, y) {
   if (data.timer) return

@@ -228,3 +228,94 @@ body.focusing #top {
 .track input {
   margin: 0;
 }
+.localDrop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: #101f3e59;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.localDrop.over {
+  border-color: var(--gold);
+  background: #233c6a88;
+}
+.localDrop button {
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+.localNow {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #101f3e80;
+  border: 1px solid var(--line);
+}
+.localTitle {
+  font-size: 13px;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 8px;
+}
+.localControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.localControls button {
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+.playlist {
+  margin-top: 8px;
+  max-height: 152px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+.playlistItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9px;
+  background: #8ca9ee0e;
+  border: 1px solid transparent;
+}
+.playlistItem.active {
+  border-color: #ffdf9b66;
+  background: #ffdc8d1c;
+}
+.pickTrack {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 12px;
+  padding: 6px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #e9f0ff;
+}
+.playlistItem.active .pickTrack {
+  color: var(--gold);
+}
+.dropTrack {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 15px;
+  color: #a9bddf;
+}
+.dropTrack:hover {
+  color: #ff9c97;
+  background: #ff7a7422;
+}
