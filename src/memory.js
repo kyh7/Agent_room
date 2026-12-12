@@ -24,17 +24,23 @@ const chinese = new Intl.DateTimeFormat('en-u-ca-chinese', {
   timeZone: 'UTC'
 })
 const eventCache = new Map()
+function lunarKey(day) {
+  // Some ICU releases start the first lunar month one day late in 2027.
+  // https://www.hko.gov.hk/en/gts/time/calendar/pdf/files/2027e.pdf
+  if (day >= '2027-02-06' && day <= '2027-02-28') return '1-' + (Number(day.slice(8)) - 5)
+  if (chinese.resolvedOptions().calendar !== 'chinese') return ''
+  const parts = Object.fromEntries(
+    chinese.formatToParts(new Date(day + 'T12:00:00Z')).map((p) => [p.type, p.value])
+  )
+  return parts.month + '-' + parts.day
+}
 export function festivals(day) {
   if (!eventCache.has(day)) {
-    const parts = Object.fromEntries(
-      chinese.formatToParts(new Date(day + 'T12:00:00Z')).map((p) => [p.type, p.value])
-    )
-    // Some ICU releases start the first lunar month one day late in 2027.
-    // https://www.hko.gov.hk/en/gts/time/calendar/pdf/files/2027e.pdf
-    const lunarKey = day.startsWith('2027-02-')
-      ? '1-' + (Number(day.slice(8)) - 5)
-      : chinese.resolvedOptions().calendar === 'chinese' && parts.month + '-' + parts.day
-    const feast = lunar[lunarKey]
+    const nextDay = new Date(Date.parse(day + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10)
+    const feast =
+      lunarKey(nextDay) === '1-1'
+        ? ['除夕', '除夕快乐！守岁的灯笼已经为你点亮啦。', 'lantern']
+        : lunar[lunarKey(day)]
     eventCache.set(day, [feast, fixed[day.slice(5)]].filter(Boolean))
   }
   return eventCache.get(day)

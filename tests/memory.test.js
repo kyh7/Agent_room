@@ -16,7 +16,10 @@ test('香港午夜换日，同一天只问候一次，缺席日不计数', () =>
 })
 test('节日按公历或农历匹配，累计相伴和相遇周年独立记录', () => {
   assert.equal(festivals('2026-12-25')[0][2], 'present')
+  assert.equal(festivals('2027-02-05')[0][0], '除夕')
   assert.equal(festivals('2027-02-06')[0][0], '春节')
+  assert.equal(festivals('2027-02-20')[0][0], '元宵节')
+  assert.deepEqual(festivals('2027-02-01'), [])
   assert.equal(festivals('2026-09-25')[0][2], 'moon')
   const m = emptyMemory()
   for (let i = 0; i < 7; i++) visit(m, at('2026-03-01') + 86400000 * i * 2)

@@ -16,8 +16,33 @@ export function climate(settings, now = Date.now()) {
     const slot = Math.floor(now / 2700000)
     const n = Math.sin(slot * 12.9898) * 43758.5453
     const roll = n - Math.floor(n)
+    const month = date.getUTCMonth() + 1
     weather =
-      roll < 0.45 ? 'clear' : roll < 0.72 ? 'rain' : roll < 0.88 ? 'snow' : roll < 0.94 ? 'fog' : 'storm'
+      month === 12 || month <= 2
+        ? roll < 0.45
+          ? 'clear'
+          : roll < 0.68
+            ? 'rain'
+            : roll < 0.88
+              ? 'snow'
+              : roll < 0.95
+                ? 'fog'
+                : 'storm'
+        : month >= 5 && month <= 9
+          ? roll < 0.42
+            ? 'clear'
+            : roll < 0.78
+              ? 'rain'
+              : roll < 0.86
+                ? 'fog'
+                : 'storm'
+          : roll < 0.52
+            ? 'clear'
+            : roll < 0.78
+              ? 'rain'
+              : roll < 0.92
+                ? 'fog'
+                : 'storm'
   }
   return { minute, hour, phase, weather }
 }
