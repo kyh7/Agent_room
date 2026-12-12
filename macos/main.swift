@@ -22,6 +22,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private let paired = Config.test && CommandLine.arguments.contains("--paired")
   func applicationDidFinishLaunching(_ note: Notification) {
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    if !Config.test { status.autosaveName = "BULEStatusItem" }
     if let b = status.button {
       b.target = self
       b.action = #selector(toggle)
