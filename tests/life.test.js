@@ -19,12 +19,14 @@ test('香港时间跨日，锁定时刻，四段光照与模拟天气', () => {
     assert.equal(climate(s, now).minute, hour * 60)
     assert.deepEqual(climate(s, now), climate(s, now + 1000))
   }
-  const summer = Array.from({ length: 80 }, (_, i) =>
-    climate({ ...s, weather: 'auto' }, Date.UTC(2026, 6, 15) + i * 2700000).weather
+  const summer = Array.from(
+    { length: 80 },
+    (_, i) => climate({ ...s, weather: 'auto' }, Date.UTC(2026, 6, 15) + i * 2700000).weather
   )
   assert.ok(!summer.includes('snow') && summer.includes('rain') && summer.includes('storm'))
-  const winter = Array.from({ length: 80 }, (_, i) =>
-    climate({ ...s, weather: 'auto' }, Date.UTC(2026, 11, 15) + i * 2700000).weather
+  const winter = Array.from(
+    { length: 80 },
+    (_, i) => climate({ ...s, weather: 'auto' }, Date.UTC(2026, 11, 15) + i * 2700000).weather
   )
   assert.ok(winter.includes('snow'))
 })

@@ -29,6 +29,9 @@ test('已有的关灯、音量、雾天、自定义家具在恢复时不会被�
   assert.deepEqual(d.items, out.items)
   assert.equal(out.settings.weather, 'fog')
   assert.equal(out.settings.volume, 0.12)
+  assert.equal(out.settings.eco, false)
+  d.settings.eco = true
+  assert.equal(restore(JSON.stringify(d)).settings.eco, true)
   assert.equal(checked('idle', '12'), 0)
   assert.equal(checked('mode', 'broken'), 'room')
   assert.equal(checked('opacity', 4), 1)

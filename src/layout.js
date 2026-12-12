@@ -40,6 +40,7 @@ export const defaultSettings = {
   sunlight: true,
   motion: true,
   lightning: true,
+  eco: false,
   curtain: 1,
   weather: 'snow',
   fixedMinute: -1,

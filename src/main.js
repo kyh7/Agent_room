@@ -365,6 +365,7 @@ function toggle(key) {
     v.lights()
   }
   if (key === 'smartLights' && data.settings.smartLights) data.settings.lights = true
+  if (key === 'eco') v.quality()
   if (!sync.live && key === 'auto' && !data.settings.auto) v.bule.reconcile()
   if (panel) openPanel(panel)
   syncButtons()
@@ -434,7 +435,7 @@ function action(id, key) {
   }
   if (['holiday', 'play', 'settings', 'help', 'confirmReset', 'weather', 'journal', 'focus'].includes(id))
     return panel === id ? close() : openPanel(id)
-  if (['auto', 'music', 'lights', 'smartLights', 'sunlight', 'motion', 'lightning'].includes(id))
+  if (['auto', 'music', 'lights', 'smartLights', 'sunlight', 'motion', 'lightning', 'eco'].includes(id))
     return toggle(id)
   if (id === 'festive') {
     const left = toggleHoliday(data)
@@ -486,6 +487,7 @@ function action(id, key) {
       delete data.stowed
       Object.assign(data, defaults(), { journal: data.journal })
       v.sync()
+      v.quality()
       v.bule.reset()
       if (sync.live) command({ op: 'act', action: 'idle' })
       v.resetCamera()

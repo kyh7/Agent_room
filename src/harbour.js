@@ -145,7 +145,11 @@ export function harbour(scene, window, glass) {
   const c = canvas(w, h),
     layers = {},
     map = texture(c),
-    water = canvas(w, 222)
+    water = canvas(w, 222),
+    wetBlur = canvas(450, 225)
+  const mistDay = new T.Color('#d4dbe6'),
+    mistNight = new T.Color('#899dbb'),
+    mistColor = new T.Color()
   const weather = glassWeather(scene, window)
   glass.material.map = map
   let s,
@@ -182,7 +186,8 @@ export function harbour(scene, window, glass) {
     const t = settings.motion ? time : 0
     if (settings.motion) s.wind += dt * (6 + 15 * s.wet + 9 * s.storm + 2 * Math.sin(t * 0.08))
     weather.update(dt, s, settings, feedback)
-    if (!visible || (time - last < 0.066 && s.flash < 0.01)) return
+    const interval = settings.eco ? 0.133 : 0.066
+    if (!visible || (time - last < interval && s.flash < 0.01)) return
     const delta = Math.min(0.2, time - last)
     last = time
 
@@ -217,7 +222,7 @@ export function harbour(scene, window, glass) {
     c.globalAlpha = 1
     if (show >= 0 && show < 52 && settings.motion)
       lightShow(c, show, smoothstep(show, 0, 4) * (1 - smoothstep(show, 46, 52)))
-    const mist = '#' + new T.Color('#d4dbe6').lerp(new T.Color('#899dbb'), s.night).getHexString()
+    const mist = '#' + mistColor.copy(mistDay).lerp(mistNight, s.night).getHexString()
     function veil(color, amount) {
       c.globalAlpha = amount
       c.fillStyle = color
@@ -227,10 +232,11 @@ export function harbour(scene, window, glass) {
     veil(mist, 0.75 * s.fog + 0.135 * s.snow)
     blend(({ near }) => c.drawImage(near, 0, 0))
     water.drawImage(c.canvas, 0, 678, w, 222, 0, 0, w, 222)
-    for (let y = 0; y < 222; y += 3) {
+    const slice = settings.eco ? 6 : 3
+    for (let y = 0; y < 222; y += slice) {
       const shift =
         (4 + (10 * y) / 222) * (Math.sin(0.12 * y + t * 1.5) + 0.57 * Math.cos(0.43 * y - t * 1.16))
-      c.drawImage(water.canvas, 0, y, w, 3, shift, 678 + y, w, 3)
+      c.drawImage(water.canvas, 0, y, w, slice, shift, 678 + y, w, slice)
     }
     c.globalAlpha = 0.48 * s.fog
     c.fillStyle = gradient(c, 530, 306, mist + '00', mist, mist + '00')
@@ -245,10 +251,9 @@ export function harbour(scene, window, glass) {
     if (t > ferryAt) vessel(c, (t - ferryAt) * 30 - 110, 837, true, t)
     if (t > cruiseAt) vessel(c, 1910 - (t - cruiseAt) * 39, 738, false, t)
     if (s.wet > 0.001) {
+      wetBlur.drawImage(c.canvas, 0, 0, 450, 225)
       c.globalAlpha = s.wet * 0.84
-      c.filter = 'blur(3.7px)'
-      c.drawImage(c.canvas, 0, 0)
-      c.filter = 'none'
+      c.drawImage(wetBlur.canvas, 0, 0, w, h)
       veil('#344569', s.wet * 0.24 + s.storm * 0.26)
       c.globalAlpha = s.wet * (0.16 + s.night * 0.46)
       for (let n = 0; n < 46; n++)

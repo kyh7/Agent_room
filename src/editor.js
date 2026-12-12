@@ -19,6 +19,11 @@ import { library, editbar, $ } from './ui.js'
 const holiday = (i) => catalog[i.type].category === '圣诞'
 const thumbs = {}
 let thumbRenderer
+function disposeThumbs() {
+  if (!thumbRenderer) return
+  thumbRenderer.dispose()
+  thumbRenderer = null
+}
 function thumbnail(type) {
   if (thumbs[type]) return thumbs[type]
   if (!thumbRenderer) {
@@ -40,7 +45,12 @@ function thumbnail(type) {
   cam.position.set(c.wall ? 1 : 4, c.wall ? 1 : c.rug || c.prop ? 7 : 4.3, 10).add(target)
   cam.lookAt(target)
   thumbRenderer.render(scene, cam)
-  return (thumbs[type] = thumbRenderer.domElement.toDataURL())
+  thumbs[type] = thumbRenderer.domElement.toDataURL()
+  o.traverse((m) => {
+    if (m.userData.owned) m.material.dispose()
+  })
+  if (Object.keys(thumbs).length >= Object.keys(catalog).length) disposeThumbs()
+  return thumbs[type]
 }
 function findSpot(item, items) {
   if (valid(item, items)) return item
@@ -127,6 +137,7 @@ export function editor(data, v, save, notify) {
     v.edit(on)
     if (on) showTab(tab)
     else {
+      disposeThumbs()
       past.length = future.length = 0
       save()
     }

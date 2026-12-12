@@ -44,7 +44,8 @@ import {
   MousePointer2,
   Move3D,
   Armchair,
-  Camera
+  Camera,
+  Leaf
 } from 'lucide'
 import { climate, phases, skies, clockText, hkDate, logLimit } from './life.js'
 import { catalog } from './layout.js'
@@ -208,7 +209,8 @@ export function effectsPanel(settings) {
     toggle('sunlight', '透窗光影和浮尘', Sunrise, settings.sunlight) +
     toggle('motion', '环境微动态', CloudSun, settings.motion) +
     toggle('lightning', '远处闪电', CloudLightning, settings.lightning) +
-    '<p class="hint">手动切换暖灯后，小屋会保持你的选择。重新开启「随天色与作息开灯」即可恢复自动调光。</p>'
+    toggle('eco', '节能模式（适合副屏挂机）', Leaf, settings.eco) +
+    '<p class="hint">手动切换暖灯后，小屋会保持你的选择。重新开启「随天色与作息开灯」即可恢复自动调光。节能模式会降低帧率与画质以减少耗电。</p>'
   )
 }
 export function popup(id, data) {

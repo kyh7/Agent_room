@@ -27,7 +27,11 @@ export function view(data, feedback) {
   const room = makeRoom(scene),
     objects = new Map()
   const confetti = celebration(scene)
-  const ray = new T.Raycaster()
+  const ray = new T.Raycaster(),
+    camTarget = new T.Vector3(),
+    seatTarget = new T.Vector3(),
+    projVec = new T.Vector3(),
+    rayCoord = new T.Vector2()
   const marker = ring(
     scene,
     new T.MeshBasicMaterial({ color: '#ffe486', transparent: true }),
@@ -187,10 +191,15 @@ export function view(data, feedback) {
   function resize() {
     width = innerWidth
     height = innerHeight
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+    renderer.setPixelRatio(data.settings.eco ? 1 : Math.min(2, window.devicePixelRatio))
     renderer.setSize(width, height, false)
     paintBackground = backdrop(scene, width, height)
     updateCamera()
+  }
+  function quality() {
+    renderer.setPixelRatio(data.settings.eco ? 1 : Math.min(2, window.devicePixelRatio))
+    lightRig.quality()
+    renderer.shadowMap.needsUpdate = true
   }
   let paintBackground
   // A temporary view of the desk. The user's own composition survives pauses and reloads.
@@ -298,11 +307,11 @@ export function view(data, feedback) {
     camera.right = (width - centerX) / pixel
     camera.top = centerY / pixel
     camera.bottom = (centerY - height) / pixel
-    const target = presentation ? new T.Vector3(c.cx, c.cy, c.cz) : new T.Vector3(0, 2.24, 0)
+    const target = presentation ? camTarget.set(c.cx, c.cy, c.cz) : camTarget.set(0, 2.24, 0)
     if (!presentation && studyView) {
       const { seat, t } = studyView
       const blend = t * t * (3 - 2 * t)
-      target.lerp(new T.Vector3(seat.x, 1.75, seat.z), blend)
+      target.lerp(seatTarget.set(seat.x, 1.75, seat.z), blend)
     }
     camera.position.setFromSphericalCoords(35, Math.PI / 2 - c.pitch, c.yaw).add(target)
     camera.lookAt(target)
@@ -332,7 +341,7 @@ export function view(data, feedback) {
     updateCamera()
   }
   function shoot(x, y) {
-    ray.setFromCamera(new T.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera)
+    ray.setFromCamera(rayCoord.set((x / width) * 2 - 1, 1 - (y / height) * 2), camera)
     return ray.ray
   }
   function onPlane(x, y, axis = 'y', value = 0) {
@@ -360,7 +369,7 @@ export function view(data, feedback) {
     }
   }
   function screen(v) {
-    const p = new T.Vector3(v.x, v.y, v.z).project(camera)
+    const p = projVec.set(v.x, v.y, v.z).project(camera)
     return { x: ((p.x + 1) * width) / 2, y: ((1 - p.y) * height) / 2 }
   }
   function photo() {
@@ -396,7 +405,7 @@ export function view(data, feedback) {
     prev = performance.now()
   function draw(now) {
     requestAnimationFrame(draw)
-    if (document.hidden || now - prev < 14) return
+    if (document.hidden || now - prev < (data.settings.eco ? 32 : 14)) return
     const dt = Math.min(0.08, (now - prev) / 1000)
     prev = now
     time += dt
@@ -457,6 +466,7 @@ export function view(data, feedback) {
     renderer,
     sync,
     lights,
+    quality,
     environment,
     select,
     pick,

@@ -113,7 +113,7 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
   const sun = new T.DirectionalLight()
   sun.castShadow = true
   Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.1, far: 38 })
-  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.mapSize.set(data.settings.eco ? 1024 : 2048, data.settings.eco ? 1024 : 2048)
   sun.shadow.normalBias = 0.014
   sun.shadow.bias = -0.00013
   sun.shadow.radius = 3
@@ -128,11 +128,24 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
     lens = bule.p.getObjectByName('monocle')
   cloud.castShadow = true
   const particles = dust(scene)
-  const lastPosition = new T.Vector3()
+  const lastPosition = new T.Vector3(),
+    tint = new T.Color(),
+    direction = new T.Vector3(),
+    lensDir = new T.Vector3(),
+    camDir = new T.Vector3()
   const reflection = bule.p.getObjectByName('reflection')
   let env,
     fixtures = [],
     lastShadow = -1
+  function quality() {
+    const size = data.settings.eco ? 1024 : 2048
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+      renderer.shadowMap.needsUpdate = true
+    }
+  }
   function sync() {
     fixtures = []
     for (const o of objects.values()) {
@@ -174,7 +187,6 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
     const power = auto ? s.lamps * (1 - s.sleep) : Number(settings.lights)
     s.power = lerp(s.power ?? power, power, 1 - Math.exp(-dt * 2.1))
     const warm = s.power
-    const tint = new T.Color()
     hemi.color
       .set(0x94adff)
       .lerp(tint.set(0xe5f4ff), s.day)
@@ -192,7 +204,7 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
     city.intensity = (1 - s.day) * 3.5
     sun.color.set(0x7faeff).lerp(tint.set(0xfff3d1), s.day).lerp(tint.set(0xff9e47), s.gold)
     sun.intensity = direct * (0.47 + 2.2 * s.day + s.gold * 0.62)
-    const direction = new T.Vector3(s.x, s.y, -1).normalize().multiplyScalar(16)
+    direction.set(s.x, s.y, -1).normalize().multiplyScalar(16)
     const moved = lastPosition.distanceTo(bule.p.position) > 0.04
     if (
       (sun.position.distanceTo(direction) > 0.002 || (moved && direct > 0.15)) &&
@@ -212,8 +224,7 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
     rim.set(0x81b5ff).multiplyScalar((1 - s.day) * (1 - smoothstep(d, 1, 4)) * 0.68)
     rim.add(tint.copy(sun.color).multiplyScalar(inside * s.day * direct * 0.64))
     cloud.material.emissiveIntensity = 0.23 + 0.14 * warm - 0.085 * s.sleep
-    const normal = lens.getWorldDirection(new T.Vector3())
-    const incidence = normal.dot(camera.getWorldDirection(new T.Vector3()))
+    const incidence = lens.getWorldDirection(lensDir).dot(camera.getWorldDirection(camDir))
     reflection.material.opacity = 0.11 + 0.51 * incidence ** 8
     reflection.position.x = -0.07 + 0.09 * (1 - Math.abs(incidence))
     lens.material.opacity = 0.06 + 0.15 * Math.pow(Math.abs(incidence), 10)
@@ -256,5 +267,5 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
       }
     }
   }
-  return { sync, update }
+  return { sync, update, quality }
 }
