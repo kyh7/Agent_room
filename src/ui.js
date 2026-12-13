@@ -4,6 +4,8 @@ import {
   CalendarDays,
   Timer,
   History,
+  MapPin,
+  Cloud,
   CloudRain,
   CloudFog,
   CloudLightning,
@@ -97,6 +99,8 @@ export function init() {
 }
 const weatherIcons = {
   auto: CloudSun,
+  local: MapPin,
+  cloudy: Cloud,
   clear: Sun,
   rain: CloudRain,
   snow: Snowflake,
@@ -105,44 +109,52 @@ const weatherIcons = {
 }
 export function showSky(sky, fixed) {
   const html =
-    icon(weatherIcons[sky.weather], 16) +
+    icon(sky.weather === 'clear' && sky.phase === 'night' ? Moon : weatherIcons[sky.weather], 16) +
     ' ' +
-    (fixed ? '锁定' : '香港') +
+    (fixed ? '锁定' : sky.zone ? '当地' : '香港') +
     ' <time>' +
     clockText(sky.minute) +
     '</time> · ' +
-    skies[sky.weather] +
+    [skies[sky.weather], sky.degrees, sky.status ? (sky.degrees ? '缓存' : '模拟') : '']
+      .filter(Boolean)
+      .join(' ') +
     icon(ChevronDown, 13)
   $('#time [data-action=weather]').innerHTML = html
 }
 const option = (id, value, name, node, selected) =>
   `<button data-action="${id}" data-key="${value}" aria-pressed="${selected}">${icon(node, 19)}${name}</button>`
+function escaped(text) {
+  const span = document.createElement('span')
+  span.textContent = text
+  return span.innerHTML
+}
 function weatherPanel(settings) {
   const sky = climate(settings)
   const fixed = settings.fixedMinute >= 0
+  const place = sky.city || sky.zone || (sky.local ? '暂用香港时间' : '维多利亚港')
+  const detail = sky.local
+    ? [sky.status, sky.sunlight, 'Open-Meteo · 每 30 分钟更新'].filter(Boolean).join('<br>')
+    : '自动天气每 45 分钟重新模拟一次。'
   return (
     heading('天气与时间') +
-    `<p>维多利亚港 · ${phases[sky.phase]} · ${skies[sky.weather]}</p>
-    <h3>窗外天气</h3><div class="choices">${Object.entries(skies)
+    `<p>${escaped(place)} · ${phases[sky.phase]} · ${skies[sky.weather]} ${sky.degrees}</p>
+    <h3>小屋天气</h3><div class="choices skies">${Object.entries(skies)
       .map(([key, name]) => option('sky', key, name, weatherIcons[key], settings.weather === key))
       .join('')}</div>
-    <small>自动天气每 45 分钟重新模拟一次。</small>
+    <small>${detail}</small>
     <h3>小屋时间</h3>
-    ${toggle('live', '跟随香港时间', AlarmClock, !fixed)}
-    <div class="choices moments">${[
-      [420, Sunrise],
-      [840, Sun],
-      [1080, Sunset],
-      [1380, Moon]
-    ]
-      .map(([minute, node], i) =>
-        option(
-          'moment',
-          minute,
-          Object.values(phases)[i],
-          node,
-          fixed && climate(settings).phase === Object.keys(phases)[i]
-        )
+    ${toggle('live', sky.local ? '跟随当地时间' : '跟随香港时间', AlarmClock, !fixed)}
+    <div class="choices moments">${sky.moments
+      .map((minute, i) =>
+        minute === null
+          ? ''
+          : option(
+              'moment',
+              minute,
+              Object.values(phases)[i],
+              [Sunrise, Sun, Sunset, Moon][i],
+              fixed && sky.phase === Object.keys(phases)[i]
+            )
       )
       .join('')}</div>
     <label class="row">锁定时刻<input type="time" aria-label="锁定时刻" value="${clockText(sky.minute)}"></label>

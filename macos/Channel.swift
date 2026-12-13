@@ -28,7 +28,12 @@ struct Settings: Decodable {
   let weather: String
   let fixedMinute: Int
 }
+struct SkyWeights: Decodable, Equatable {
+  let night, dawn, day, dusk: Double
+}
 struct Room: Decodable {
+  let weights: SkyWeights?
+  let phase, degrees, sunlight, status, city, zone, weatherLine: String?
   let event: Activity
   let timer: Session?
   let days, today: Int

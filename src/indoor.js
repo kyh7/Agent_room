@@ -13,14 +13,25 @@ export function backdrop(scene, width, height) {
     const next = ['night', 'dawn', 'day', 'dusk']
       .map((k) => [k, Math.round(weights[k] * 255)])
       .filter(([, v]) => v)
-    if (key === String(next)) return
-    key = String(next)
+    const cover = Math.round(
+      255 *
+        (0.18 * weights.cloudy +
+          0.22 * weights.wet +
+          0.18 * weights.storm +
+          0.14 * weights.fog +
+          0.08 * weights.snow)
+    )
+    if (key === String(next) + ':' + cover) return
+    key = String(next) + ':' + cover
     let sum = 0
     for (const [name, v] of next) {
       layers[name] ??= background(w, h, name).image
       c.globalAlpha = v / (sum += v)
       c.drawImage(layers[name], 0, 0)
     }
+    c.globalAlpha = cover / 255
+    c.fillStyle = '#475a7b'
+    c.fillRect(0, 0, w, h)
     map.needsUpdate = true
   }
 }

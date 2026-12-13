@@ -7,7 +7,7 @@ struct BannerWeather: View {
 
   private var interval: Double {
     switch weather {
-    case "fog": return 1 / 8
+    case "fog", "cloudy": return 1 / 8
     case "snow": return 1 / 12
     default: return 1 / 18
     }
@@ -15,15 +15,32 @@ struct BannerWeather: View {
 
   var body: some View {
     TimelineView(.animation(minimumInterval: interval, paused: !moving)) { timeline in
-      let t = moving ? timeline.date.timeIntervalSinceReferenceDate : 0
+      let t = moving ? timeline.date.timeIntervalSince1970 : 0
       Canvas { context, size in
         if weather == "fog" {
           mist(&context, size, t)
+        } else if weather == "cloudy" {
+          clouds(&context, size, t)
         } else {
           precipitation(&context, size, t)
         }
       }
     }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+
+  private func clouds(_ c: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+    c.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.indigo.opacity(0.17)))
+    for i in 0..<6 {
+      let x = 55 * Double(i) + 22 * sin(0.11 * t + Double(i))
+      let y = i.isMultiple(of: 2) ? -6.0 : size.height + 8
+      var bank = Path()
+      for j in 0..<4 {
+        let r = 16 + 7 * sin(Double(j))
+        bank.addEllipse(
+          in: CGRect(x: x + 21 * Double(j) - 46, y: y - r, width: r * 2, height: r * 2))
+      }
+      c.fill(bank, with: .color(.white.opacity(0.13)))
+    }
   }
 
   private func precipitation(_ c: inout GraphicsContext, _ size: CGSize, _ t: Double) {
@@ -35,6 +52,11 @@ struct BannerWeather: View {
       Path(CGRect(origin: .zero, size: size)),
       with: .color(tint.opacity(storm ? 0.54 : snow ? 0.23 : 0.32)))
 
+    if storm && moving {
+      // Match the web window in src/weather.js.
+      let pulse = exp(-4.8 * t.truncatingRemainder(dividingBy: 27))
+      c.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.19 * pulse)))
+    }
     // Keep deterministic positions across SwiftUI updates. Each layer wraps outside the clip.
     for i in 0..<(storm ? 51 : snow ? 28 : 33) {
       let depth = 0.5 + 0.5 * sin(Double(i) * 92.71)

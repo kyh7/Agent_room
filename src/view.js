@@ -162,11 +162,16 @@ export function view(data, feedback) {
     return o
   }
   let sky = climate(data.settings)
+  function windowSky(mode) {
+    return mode === 'night'
+      ? { ...sky, solarHour: 1.5, weights: { night: 1, day: 0, dawn: 0, dusk: 0 } }
+      : sky
+  }
   function environment() {
     const next = climate(data.settings)
-    if (next.minute !== sky.minute) bule.onTimeChange(next.hour)
+    if (next.minute !== sky.minute) bule.onTimeChange(next)
     sky = next
-    room.setSky(presentation?.mode === 'night' ? { ...sky, hour: 1.5 } : sky)
+    room.setSky(windowSky(presentation?.mode))
     feedback.sky(sky)
   }
   function lights() {
@@ -231,7 +236,7 @@ export function view(data, feedback) {
   let presentation = null
   function present(mode, prefs) {
     presentation = mode ? director(mode, prefs, bule, data, presentation?.pose) : null
-    room.setSky(mode === 'night' ? { ...sky, hour: 1.5 } : sky)
+    room.setSky(windowSky(mode))
     updateCamera()
   }
   function freeCorner(w, h) {
@@ -422,7 +427,9 @@ export function view(data, feedback) {
     paintBackground(room.weights)
     indoor(objects, sky, data.settings, dt, time)
     const solarSky =
-      data.settings.fixedMinute < 0 ? { ...sky, hour: sky.hour + (Date.now() % 60000) / 3600000 } : sky
+      data.settings.fixedMinute < 0
+        ? { ...sky, solarHour: Math.min(24, sky.solarHour + (Date.now() % 60000) / 3600000) }
+        : sky
     lightRig.update(dt, time, solarSky, presentation?.mode === 'night')
     if (!bule.path.length) marker.visible = false
     if (presentation) marker.visible = false

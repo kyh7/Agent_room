@@ -30,7 +30,7 @@ export function solar(hour) {
   const [, x, y, day, gold, lamps] = a.map((n, j) => lerp(n, b[j], u))
   return { x, y, day, gold, lamps }
 }
-const overcast = { clear: 0, rain: 0.72, storm: 0.92, snow: 0.48, fog: 0.78 }
+const overcast = { clear: 0, cloudy: 0.66, rain: 0.72, storm: 0.92, snow: 0.48, fog: 0.78 }
 function aperture(scene, back) {
   // The scenic canvas is opaque. Cast a separate, invisible silhouette, including
   // the upper lintel so that sunlight cannot spill over the cutaway wall.
@@ -169,7 +169,7 @@ export function lighting(scene, room, renderer, objects, bule, data, camera) {
   }
   function update(dt, t, sky, night = false) {
     const settings = data.settings
-    const target = solar(night ? 1.5 : sky.hour)
+    const target = solar(night ? 1.5 : sky.solarHour)
     target.cover = overcast[sky.weather] ?? 0
     target.snow = Number(sky.weather === 'snow')
     target.sleep = Number(night || bule.intent === 'sleep')

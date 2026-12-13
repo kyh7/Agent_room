@@ -85,7 +85,7 @@ function update(cmd = {}) {
     save(now)
   }
   const minute = Math.floor(now / 60000)
-  if (changed || lastView !== minute || cmd.op === 'refresh') {
+  if (changed || lastView !== minute || cmd.op === 'refresh' || cmd.op === 'forecast') {
     lastView = minute
     for (const [client, web] of clients) send(client, web)
   }
@@ -165,7 +165,10 @@ async function home(root, port) {
 function client(socket) {
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {
+    const native = clients.get(socket) === false
     clients.delete(socket)
+    if (native && ![...clients.values()].includes(false) && s.room.settings.weather === 'local')
+      update({ op: 'forecast', issue: 'disconnected' })
     pages.delete(socket)
     retire()
   })

@@ -102,7 +102,7 @@ export function settings(prefs) {
 }
 export function clockLines(p, sky, memory, now = Date.now()) {
   const { hour, minute, weather } = sky
-  const date = hkDate(now)
+  const date = sky.date ? new Date(sky.date) : hkDate(now)
   const time = p.twelve
     ? (Math.floor(hour) % 12 || 12) + clockText(minute).slice(2) + (hour < 12 ? ' AM' : ' PM')
     : clockText(minute)
@@ -115,7 +115,7 @@ export function clockLines(p, sky, memory, now = Date.now()) {
         ...(p.week ? { weekday: 'long' } : {})
       })
     )
-  if (p.weather) parts.push(skies[weather])
+  if (p.weather) parts.push([skies[weather], sky.degrees].filter(Boolean).join(' '))
   const detail = []
   if (p.days || p.focus) {
     const stats = summary(memory)

@@ -7,8 +7,9 @@ func png(_ image: NSImage, _ path: String) {
   try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }
 
-final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+@MainActor final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private let model = Model()
+  private lazy var localWeather = LocalWeather(channel: model.channel)
   private var status: NSStatusItem!
   private let panel = NSPopover()
   private var timer: Timer?
@@ -54,6 +55,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
       self, selector: #selector(clockChanged), name: NSNotification.Name.NSSystemClockDidChange,
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
     let distributed = DistributedNotificationCenter.default()
     for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
       distributed.addObserver(
@@ -94,7 +97,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     sampleUsage()
     guard !suspended, !screenLocked else { return }
     let interval: TimeInterval = panel.isShown ? 1 : 10
-    let next = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.sampleUsage() }
+    let next = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.sampleUsage() }
+    }
     next.tolerance = interval / 10
     RunLoop.main.add(next, forMode: .common)
     usageTimer = next
@@ -125,6 +130,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     scheduleUsage()
     clockChanged()
   }
+  @objc private func zoneChanged() {
+    localWeather.invalidate()
+    clockChanged()
+  }
   @objc private func clockChanged() {
     sampleUsage()
     model.channel.send(["op": "refresh"])
@@ -145,6 +154,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   }
   func receive(_ data: Data?) {
     guard let data else {
+      localWeather.sync(false)
       model.connected = false
       model.error = "暂时连不上小屋，正在重试。请检查项目路径和存档。"
       return
@@ -152,6 +162,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     if let state = try? JSONDecoder().decode(Room.self, from: data) {
       let old = model.room
       model.room = state
+      if !Config.test { localWeather.sync(state.settings.weather == "local") }
       model.connected = true
       model.error = ""
       if state.event.action == "celebrate" && old?.timer != nil && model.sound && !Config.test {
@@ -224,7 +235,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let interval = moving ? period : 1
     let delay = min(
       interval, 1 - now.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) + 0.01)
-    let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.paint() }
+    let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.paint() }
+    }
     next.tolerance = min(0.06, delay * 0.15)
     RunLoop.main.add(next, forMode: .common)
     timer = next
@@ -339,6 +352,6 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let delegate = Delegate()
+let delegate = MainActor.assumeIsolated { Delegate() }
 app.delegate = delegate
 app.run()

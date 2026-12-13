@@ -2,6 +2,7 @@ import './style.css'
 import { immersive } from './immersive.js'
 import { connection, backup } from './connection.js'
 import { keepsake } from './keepsake.js'
+import { setReport } from './daylight.js'
 import { dateKey } from './memory.js'
 import { calendar, shiftMonth } from './calendar.js'
 import { catalog, defaults, restore, storageKey, clamp, W, D } from './layout.js'
@@ -205,8 +206,13 @@ function receive(state, first) {
       rendered = null
     }
     Object.assign(data.settings, state.settings)
+    setReport(data.settings, state.report)
     v.environment()
-    if (v.bule.state === 'watch' && state.event.action === 'watch') $('#mood').textContent = state.label
+    if (
+      v.bule.state === state.event.action &&
+      ['idle', 'watch', 'water', 'rest', 'drink'].includes(state.event.action)
+    )
+      $('#mood').textContent = state.label
     // A page closed at the deadline can miss the short celebration. Show its
     // completion dialog once, without settling or animating the session again.
     const missed =

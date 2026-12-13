@@ -19,9 +19,8 @@ export function glassWeather(scene, window) {
     0.044
   )
   const rain = { visible: false }
-  let next = 9,
+  let lastStrike = -1,
     delay = 0,
-    strike = 0,
     depth = 0
   const drops = Array.from({ length: 128 }, () => ({
     x: rand() * 1800,
@@ -46,16 +45,17 @@ export function glassWeather(scene, window) {
     snow.scale.y = 0.1 + depth
     snow.material.opacity = depth
     rain.visible = env.wet > 0.002
-    if (env.storm > 0.7) {
-      next -= dt
-      if (next < 0) {
-        next = 22 + Math.random() * 42
-        delay = 1.4 + Math.random() * 2.2
-        if (settings.lightning) strike = 1
-      }
-    } else delay = 0
+    // Shared with BannerWeather. Use wall time so a sleeping tab rejoins the same flash.
+    const seconds = Date.now() / 1000
+    const cycle = Math.floor(seconds / 27)
+    const elapsed = seconds % 27
+    if (env.storm > 0.7 && elapsed < 0.6 && lastStrike !== cycle) {
+      lastStrike = cycle
+      delay = 1.4 + Math.random() * 2.2
+    }
+    if (env.storm <= 0.7) delay = 0
     if (delay > 0 && (delay -= dt) <= 0) feedback.thunder()
-    strike = settings.lightning ? strike * Math.exp(-dt * 4.8) : 0
+    const strike = settings.lightning && env.storm > 0.7 ? Math.exp(-elapsed * 4.8) : 0
     flash.intensity = 13 * strike
     env.flash = strike
   }

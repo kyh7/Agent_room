@@ -19,7 +19,8 @@
     "test:sync": "node tests/reconnect.js && node tests/shared.js",
     "restore": "node service/restore.js",
     "test:usage": "mkdir -p macos/.build/modules && xcrun swiftc -module-cache-path macos/.build/modules macos/ScreenUsage.swift tests/usage/main.swift -o macos/.build/test-usage && macos/.build/test-usage",
-    "test:paired": "node tests/paired.js"
+    "test:paired": "node tests/paired.js",
+    "test:weather": "bash tests/weather/build.sh && node tests/weather/paired.js"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.3.1",

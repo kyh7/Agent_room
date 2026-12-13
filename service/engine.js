@@ -1,5 +1,6 @@
 import { defaults, restore, W, D, navigate, solids, dist } from '../src/layout.js'
 import {
+  bedtime,
   climate,
   newTimer,
   remaining,
@@ -9,8 +10,18 @@ import {
   logLimit,
   clockText
 } from '../src/life.js'
+import { reportFor, setReport } from '../src/daylight.js'
+import { forecast, placeFor } from './forecast.js'
 import { dateKey, mergeMemory, fromJournal, visit, occasions, summary } from '../src/memory.js'
-import { activityDuration, chooseTarget, nextHabit, labelFor, moods, greetings } from '../src/habits.js'
+import {
+  activityDuration,
+  chooseTarget,
+  nextHabit,
+  labelFor,
+  weatherLine,
+  moods,
+  greetings
+} from '../src/habits.js'
 
 export function initial(memory, now) {
   return {
@@ -24,7 +35,6 @@ export function initial(memory, now) {
     timerChanged: 0
   }
 }
-const isNight = (hour) => hour < 7 || hour >= 22
 const allowed = Object.keys(moods).filter(
   (x) => !['edit', 'focus', 'pause', 'celebrate', 'walk'].includes(x)
 )
@@ -58,7 +68,7 @@ export function reduce(s, c, now) {
       item: plan.item?.id,
       dest,
       until: r.timer?.kind === 'focus' ? null : now + Math.round((duration + travel) * 1000),
-      night: isNight(sky().hour)
+      night: bedtime(sky())
     }
     if (action !== 'idle') s.previous = action
     if (action === 'study') s.event.note = now + 10000 + Math.floor(Math.random() * 12000)
@@ -67,7 +77,7 @@ export function reduce(s, c, now) {
       !Object.hasOwn(greetings, action) &&
       !['idle', 'come', 'focus', 'pause', 'celebrate'].includes(action)
     )
-      log(labelFor(action, sky().weather))
+      log(labelFor(action, sky()))
   }
   function seat() {
     const t = r.timer
@@ -104,7 +114,7 @@ export function reduce(s, c, now) {
       if (s.event.until === null) s.event.until = now + 10000
     }
     const e = s.event
-    if (e.action === 'sleep' && e.night && !isNight(sky().hour)) return act('wake', { auto: true })
+    if (e.action === 'sleep' && e.night && !bedtime(sky())) return act('wake', { auto: true })
     if (e.until !== null && now >= e.until) {
       if (e.action === 'sleep') act('wake', { auto: true })
       else if (e.action !== 'idle') act('idle', { auto: true })
@@ -119,11 +129,31 @@ export function reduce(s, c, now) {
     }
   }
   function settings(p) {
-    if (Object.hasOwn(skies, p?.weather)) r.settings.weather = p.weather
+    if (Object.hasOwn(skies, p?.weather)) {
+      r.settings.weather = p.weather
+      if (p.weather !== 'local') setReport(r.settings, null)
+    }
     if (Number.isInteger(p?.fixedMinute) && p.fixedMinute >= -1 && p.fixedMinute < 1440)
       r.settings.fixedMinute = p.fixedMinute
     if (typeof p?.auto === 'boolean') r.settings.auto = p.auto
     if (r.settings.auto && !r.timer && s.event.until === null) s.event.until = now + 4000
+  }
+  if (c.op === 'forecast' && !c.web && r.settings.weather === 'local') {
+    const cached = c.moved ? {} : reportFor(r.settings)
+    let report
+    if (c.issue === 'denied') report = { issue: '定位未授权' }
+    else if (c.issue === 'disconnected') report = { ...cached, issue: '请打开 BULE.app' }
+    else if (c.issue === 'location') report = { ...cached, issue: '暂时无法定位' }
+    else if (c.issue === 'loading') report = { ...cached, issue: '正在定位' }
+    else if (c.issue === 'network') report = { ...placeFor(c), ...cached, issue: '网络暂不可用' }
+    else {
+      try {
+        report = forecast(c, now)
+      } catch {
+        report = { ...cached, issue: '天气更新失败' }
+      }
+    }
+    setReport(r.settings, report)
   }
   advance()
   switch (c.op) {
@@ -251,7 +281,8 @@ export function reduce(s, c, now) {
 }
 export function snapshot(s, now, web = false) {
   const { room: r, event, memory, rev } = s
-  const { minute, weather } = climate(r.settings, now)
+  const sky = climate(r.settings, now)
+  const { minute, weather, phase, weights, degrees, sunlight, status, city, zone } = sky
   const day = dateKey(now),
     stats = summary(memory),
     entry = memory.visits[day]
@@ -263,13 +294,22 @@ export function snapshot(s, now, web = false) {
     timer: r.timer,
     settings: { weather: r.settings.weather, fixedMinute, auto },
     weather,
+    phase,
+    weights,
+    degrees,
+    sunlight,
+    status,
+    city,
+    zone,
+    ...(web ? { report: reportFor(r.settings) } : {}),
     clock: clockText(minute),
     day,
     days: stats.count,
     today: stats.byDay[day] || 0,
     festival: feast?.[2],
     occasion: feast?.[0],
-    label: labelFor(event.action, weather),
+    label: labelFor(event.action, sky),
+    weatherLine: weatherLine(event.action, sky),
     journal: web ? r.journal : r.journal.filter((x) => dateKey(x.at) === day),
     greeting: s.greeting?.at && now - s.greeting.at < 6100 ? s.greeting : undefined,
     ...(web ? { memory, layout: { items: r.items, stowed: r.stowed }, layoutChanged: s.layoutChanged } : {})

@@ -1,22 +1,35 @@
+import { daylight, localSky, skyWeights } from './daylight.js'
 // Room time drives the scene and habits. Timers and the journal always use real time.
 export const phases = { dawn: '清晨', day: '白天', dusk: '黄昏', night: '夜晚' }
-export const skies = { auto: '自动', clear: '晴朗', rain: '下雨', snow: '飘雪', storm: '雷雨', fog: '雾天' }
+export const skies = {
+  auto: '自动',
+  local: '跟随当地',
+  clear: '晴朗',
+  cloudy: '阴天',
+  rain: '下雨',
+  snow: '飘雪',
+  storm: '雷雨',
+  fog: '雾天'
+}
 export const pad = (n) => String(n).padStart(2, '0')
 export const clockText = (minutes) => pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60)
 export const hkDate = (ms) => new Date(ms + 8 * 3600000)
 export function climate(settings, now = Date.now()) {
   const date = hkDate(now)
+  const local = settings.weather === 'local' ? localSky(settings, now) : null
   const minute =
-    settings.fixedMinute < 0 ? date.getUTCHours() * 60 + date.getUTCMinutes() : settings.fixedMinute
+    settings.fixedMinute < 0
+      ? (local?.minute ?? date.getUTCHours() * 60 + date.getUTCMinutes())
+      : settings.fixedMinute
   const hour = minute / 60
-  const phase = hour < 6 || hour >= 19.5 ? 'night' : hour < 9 ? 'dawn' : hour < 17 ? 'day' : 'dusk'
-  let weather = settings.weather
+  const light = daylight(minute, local?.sun)
+  let weather = local?.weather ?? settings.weather
   if (weather === 'auto') {
     // Stable within each 45-minute interval, including across reloads.
     const slot = Math.floor(now / 2700000)
     const n = Math.sin(slot * 12.9898) * 43758.5453
     const roll = n - Math.floor(n)
-    const month = date.getUTCMonth() + 1
+    const month = local?.date ? Number(local.date.slice(5, 7)) : date.getUTCMonth() + 1
     weather =
       month === 12 || month <= 2
         ? roll < 0.45
@@ -44,12 +57,36 @@ export function climate(settings, now = Date.now()) {
                 ? 'fog'
                 : 'storm'
   }
-  return { minute, hour, phase, weather }
+  const degrees = Number.isFinite(local?.temperature) ? Math.round(local.temperature) + '°C' : ''
+  const sun = local?.sun
+  const sunlight = !sun
+    ? ''
+    : sun.polar
+      ? sun.polar === 'day'
+        ? '极昼'
+        : '极夜'
+      : '日出 ' + clockText(sun.rise) + ' · 日落 ' + clockText(sun.set)
+  return {
+    ...local,
+    ...light,
+    minute,
+    hour,
+    weather,
+    degrees,
+    sunlight,
+    weights: skyWeights(light.solarHour)
+  }
 }
 
-export function routine(hour, weather, previous, random = Math.random) {
+export function bedtime({ hour, local, phase }) {
+  return local
+    ? hour < 5 || hour >= 23 || (phase === 'night' && (hour < 8 || hour >= 21))
+    : hour < 7 || hour >= 22
+}
+
+export function routine(hour, weather, previous, random = Math.random, sky) {
   const choices =
-    hour < 7
+    hour < 10 && (sky?.local ? bedtime(sky) : hour < 7)
       ? { sleep: 76, read: 6, watch: 4, yawn: 7, drink: 3, walk: 4 }
       : hour < 10
         ? { stretch: 19, drink: 23, watch: 18, water: 15, walk: 10, read: 10, spin: 5 }
@@ -59,7 +96,18 @@ export function routine(hour, weather, previous, random = Math.random) {
             ? { walk: 18, watch: 20, read: 15, drink: 14, rest: 12, spin: 9, water: 6, stretch: 6 }
             : { study: 24, read: 21, yawn: 12, drink: 7, watch: 12, walk: 5, sleep: 19 }
   if (weather !== 'clear' && hour >= 7) choices.watch += 10
-  if (hour >= 16.5 && hour < 18.6) choices.watch += 16
+  if (sky?.local ? sky.phase === 'dusk' : hour >= 16.5 && hour < 18.6) choices.watch += 16
+  if (sky?.local) {
+    if (sky.phase === 'dawn') choices.stretch = (choices.stretch || 0) + 16
+    if (hour >= 20 && bedtime(sky)) choices.sleep = (choices.sleep || 0) + 25
+    if (sky.temperature <= 8) choices.drink += 20
+    if (sky.temperature >= 30) {
+      choices.drink = 1
+      choices.rest = (choices.rest || 0) + 16
+      choices.water = (choices.water || 0) + 12
+    }
+    if (['rain', 'storm', 'snow'].includes(weather)) choices.read += 14
+  }
   if (previous !== 'sleep' && previous in choices) choices[previous] *= 0.12
   let value = random() * Object.values(choices).reduce((a, b) => a + b, 0)
   for (const [action, weight] of Object.entries(choices)) if ((value -= weight) < 0) return action

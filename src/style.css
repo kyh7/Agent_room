@@ -865,6 +865,10 @@ body.editing :is(#status, header, nav, #top) {
   gap: 6px;
   margin: 14px 0 6px;
 }
+.choices.skies {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
 .choices button {
   flex: 1;
   flex-direction: column;

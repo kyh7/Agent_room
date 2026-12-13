@@ -24,7 +24,10 @@ enum Portrait {
     case "celebrate", "happy", "shy", "drink", "lantern", "moon", "stars", "present": prop = action
     case "focus", "pause", "study", "read": prop = "book"
     case "sleep", "rest": prop = "sleep"
-    default: prop = override ?? state?.festival ?? state?.weather ?? "clear"
+    default:
+      let weather = state?.weather ?? "clear"
+      let decoration = weather == "clear" && state?.phase == "night" ? "moon" : weather
+      prop = override ?? state?.festival ?? decoration
     }
     let reading = isReading(action)
     let pageTime = reading ? readingTime(state, t) : 0
@@ -245,6 +248,13 @@ enum Portrait {
         let h = 3.5 + drift
         line([17, h, 20, h, 17, h + 3.6, 20, h + 3.6], 1.2)
         line([21, h - 1.2, 23, h - 1.2, 21, h + 1.3, 23, h + 1.3], 0.85)
+      case "fog":
+        for i in 0..<3 {
+          let x = 2 + Double(i) * 1.1 + drift
+          let y = 15.8 + Double(i) * 1.42
+          paint(NSColor.white.withAlphaComponent(0.72), cut: true)
+          line([x, y, x + 5, y], small ? 0.9 : 0.55)
+        }
       case "snow":
         let a = 3.1 + t.truncatingRemainder(dividingBy: 7) * 1.9
         for k in 0..<3 {
@@ -267,6 +277,10 @@ enum Portrait {
         c.fillPath()
         line([12, 0.9, 12, 2], 1.2)
         line([3, 6, 3, 13.5, 2, 14.2, 1, 13], 1.15)
+        if prop == "storm" && !small {
+          paint(gold)
+          line([19, 1.3, 16.7, 3.7, 18.2, 3.7, 17.3, 6.2, 20.3, 2.9, 18.9, 2.9], 0)
+        }
       case "drink":
         paint(ink, cut: true)
         line([14.8, 12.8, 20.5, 12.8, 20, 17.7, 15.3, 17.7, 14.8, 12.8], 2.5)
@@ -291,9 +305,12 @@ enum Portrait {
         paint(cream)
         oval(21.4, 5.1, 1.65, 1.65)
       case "moon":
-        oval(20.5, 5, 3, 3)
-        paint(ink, cut: true)
-        oval(21.7, 4.3, 2.4, 2.4)
+        c.beginPath()
+        c.addArc(
+          center: CGPoint(x: 20.5, y: 5), radius: 3, startAngle: 0, endAngle: 1.5 * .pi,
+          clockwise: false)
+        c.addQuadCurve(to: CGPoint(x: 23.5, y: 5), control: CGPoint(x: 19.3, y: 6.2))
+        c.fillPath()
       case "stars", "celebrate", "present", "happy":
         paint(gold)
         star(20, 4, 2.3 + 0.45 * drift)

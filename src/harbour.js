@@ -67,7 +67,7 @@ function vessel(c, x, y, ferry, t) {
 }
 function skyDetails(c, t, s) {
   const rand = random(218)
-  const clear = 1 - s.wet * 0.75 - s.fog * 0.83 - s.snow * 0.5
+  const clear = 1 - s.cloudy * 0.96 - s.wet * 0.75 - s.fog * 0.83 - s.snow * 0.5
   c.globalAlpha = s.night * clear
   for (let i = 0; i < 185; i++) {
     c.globalAlpha = s.night * clear * (0.7 + 0.3 * Math.sin(i + t * (0.45 + rand())))
@@ -80,7 +80,7 @@ function skyDetails(c, t, s) {
   disk(c, s.sunX, s.sunY, 68, '#fff3c3')
   for (let i = 0; i < 11; i++) {
     const x = ((i * 397 + s.wind * (0.6 + rand())) % 2400) - 360
-    c.globalAlpha = 0.1 + 0.19 * s.wet + 0.18 * s.fog
+    c.globalAlpha = 0.1 + 0.48 * s.cloudy + 0.19 * s.wet + 0.18 * s.fog
     for (let j = 0; j < 5; j++)
       disk(
         c,
@@ -134,13 +134,6 @@ function lightShow(c, t, a) {
   }
   c.restore()
 }
-export function skyWeights(hour) {
-  const morning = smoothstep(hour, 5.55, 6.55)
-  const noon = smoothstep(hour, 7.4, 9.5)
-  const evening = smoothstep(hour, 15.95, 17.82)
-  const late = smoothstep(hour, 18.15, 19.98)
-  return { night: 1 - morning + late, dawn: morning - noon, day: noon - evening, dusk: evening - late }
-}
 export function harbour(scene, window, glass) {
   const c = canvas(w, h),
     layers = {},
@@ -159,11 +152,12 @@ export function harbour(scene, window, glass) {
     shown = '',
     ferryAt = 18,
     cruiseAt = 79
-  function setSky({ hour, minute, weather }) {
+  function setSky({ solarHour: hour, weights, minute, weather, date }) {
     const wet = weather === 'rain' || weather === 'storm'
     const position = hour >= 12 ? hour - 18 : hour + 6
     goal = {
-      ...skyWeights(hour),
+      ...weights,
+      cloudy: +(weather === 'cloudy'),
       wet: +wet,
       storm: +(weather === 'storm'),
       fog: +(weather === 'fog'),
@@ -173,7 +167,7 @@ export function harbour(scene, window, glass) {
       moonX: 1460 - position * 88
     }
     if (!s) s = { ...goal, wind: 0 }
-    const date = hkDate(Date.now()).toISOString().slice(0, 10)
+    date ??= hkDate(Date.now()).toISOString().slice(0, 10)
     if (minute === 1200 && shown !== date) {
       show = 0
       shown = date
@@ -229,6 +223,7 @@ export function harbour(scene, window, glass) {
       c.fillRect(0, 0, w, h)
       c.globalAlpha = 1
     }
+    veil('#64799b', s.cloudy * 0.32)
     veil(mist, 0.75 * s.fog + 0.135 * s.snow)
     blend(({ near }) => c.drawImage(near, 0, 0))
     water.drawImage(c.canvas, 0, 678, w, 222, 0, 0, w, 222)

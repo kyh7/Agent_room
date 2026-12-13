@@ -63,12 +63,22 @@ struct Panel: View {
   }
   var sky: String {
     switch room?.weather {
+    case "cloudy": return "cloud.fill"
     case "snow": return "cloud.snow.fill"
     case "rain": return "cloud.rain.fill"
     case "fog": return "cloud.fog.fill"
     case "storm": return "cloud.bolt.rain.fill"
-    default: return "sun.max.fill"
+    default: return room?.phase == "night" ? "moon.stars.fill" : "sun.max.fill"
     }
+  }
+  var weatherDetail: String {
+    guard let room else { return "" }
+    return [
+      room.city, room.zone ?? (room.settings.weather == "local" ? "暂用香港时间" : nil), room.degrees,
+      room.sunlight, room.status,
+      room.settings.weather == "local" ? "Open-Meteo" : nil,
+    ]
+    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
   }
   var title: String {
     switch model.page {
@@ -113,7 +123,12 @@ struct Panel: View {
         Text(title).font(.system(size: 15, weight: .bold, design: .rounded))
         Spacer()
         if model.page == "main" {
-          Image(systemName: sky)
+          HStack(spacing: 4) {
+            Image(systemName: sky)
+            if let degrees = room?.degrees, !degrees.isEmpty {
+              Text(degrees).font(.caption).monospacedDigit()
+            }
+          }.help(weatherDetail)
           Text(room?.clock ?? "··:··").monospacedDigit().font(.caption)
         }
       }.padding(.horizontal, model.page == "prefs" ? 9 : 7).frame(height: 28)
@@ -130,23 +145,27 @@ struct Panel: View {
     }.font(.system(size: 13)).padding(13).frame(width: 308)
       .background(.ultraThinMaterial)
   }
-  private var bannerMoving: Bool { model.panelVisible && !reduce && model.animate }
-  private var skyMoving: Bool { bannerMoving && !ProcessInfo.processInfo.isLowPowerModeEnabled }
+  private var skyMoving: Bool {
+    model.panelVisible && !reduce && model.animate && !ProcessInfo.processInfo.isLowPowerModeEnabled
+  }
 
   var banner: some View {
     let weather = room?.weather ?? "clear"
     let reading = Portrait.isReading(room?.event.action)
     return HStack(spacing: 7) {
-      TimelineView(.animation(minimumInterval: reading ? 0.05 : 0.1, paused: !bannerMoving)) { context in
+      TimelineView(.animation(minimumInterval: reading ? 0.05 : 0.1, paused: !skyMoving)) {
+        context in
         Image(
           nsImage: Portrait.draw(
-            room, reduce || !model.animate ? 0 : context.date.timeIntervalSince1970, size: 79)
+            room, skyMoving ? context.date.timeIntervalSince1970 : 0, size: 79)
         ).shadow(color: .black.opacity(0.14), radius: 4, y: 3)
       }.frame(width: 83)
       VStack(alignment: .leading, spacing: 5) {
         Text(model.connected ? "BULE " + (room?.label ?? "") : "正在回到小屋…").font(
           .system(size: 14, weight: .semibold))
-        Text(room?.greeting?.message ?? room?.occasion ?? phrase).font(.caption).foregroundStyle(
+        Text(room?.greeting?.message ?? room?.occasion ?? room?.weatherLine ?? phrase).font(
+          .caption
+        ).foregroundStyle(
           honey
         ).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       }
@@ -154,7 +173,9 @@ struct Panel: View {
     }.padding(.horizontal, 8).frame(height: 86).foregroundStyle(.white)
       .background {
         bannerSky
-          .saturation(weather == "fog" ? 0.34 : weather == "clear" ? 1 : 0.65)
+          .saturation(
+            weather == "fog" ? 0.34 : weather == "cloudy" ? 0.43 : weather == "clear" ? 1 : 0.65
+          )
           .overlay {
             if weather != "clear" {
               BannerWeather(weather: weather, moving: skyMoving)
@@ -163,50 +184,36 @@ struct Panel: View {
           .clipShape(RoundedRectangle(cornerRadius: 14))
       }
   }
-  // The service sends the room's zero-padded HH:mm, including a manually locked time.
-  // Keep the same phase boundaries as climate() in src/life.js.
-  @ViewBuilder private var bannerSky: some View {
-    switch room?.clock ?? "" {
-    case "06:00"..<"09:00":
-      daylightSky(
-        light: Color(red: 1, green: 0.83, blue: 0.64),
-        sky: Color(red: 0.39, green: 0.41, blue: 0.61),
-        horizon: Color(red: 0.98, green: 0.67, blue: 0.59))
-    case "09:00"..<"17:00":
-      daylightSky(
-        light: Color(red: 0.72, green: 0.91, blue: 1),
-        sky: Color(red: 0.12, green: 0.40, blue: 0.62),
-        horizon: Color(red: 0.44, green: 0.79, blue: 0.97))
-    case "17:00"..<"19:30":
-      daylightSky(
-        light: Color(red: 1, green: 0.64, blue: 0.42),
-        sky: Color(red: 0.46, green: 0.28, blue: 0.48),
-        horizon: Color(red: 0.87, green: 0.43, blue: 0.52))
-    default:
-      ZStack {
-        LinearGradient(
-          colors: [
-            Color(red: 0.14, green: 0.16, blue: 0.31), Color(red: 0.26, green: 0.32, blue: 0.52),
-          ], startPoint: .topLeading, endPoint: .bottomTrailing)
-        if room?.weather == "clear" || room == nil { clearSky(night: true) }
-      }
+  // Use the same four blend weights as the harbour, including locked times.
+  private var bannerSky: some View {
+    let w = room?.weights ?? SkyWeights(night: 1, dawn: 0, day: 0, dusk: 0)
+    func blend(_ night: Double, _ dawn: Double, _ day: Double, _ dusk: Double) -> Double {
+      night * w.night + dawn * w.dawn + day * w.day + dusk * w.dusk
     }
-  }
-  private func daylightSky(light: Color, sky: Color, horizon: Color) -> some View {
-    ZStack {
-      // Keep the sky deeper behind the white and gold text.
+    let sky = Color(
+      red: blend(0.14, 0.39, 0.12, 0.46), green: blend(0.16, 0.41, 0.40, 0.28),
+      blue: blend(0.31, 0.61, 0.62, 0.48))
+    let horizon = Color(
+      red: blend(0.26, 0.98, 0.44, 0.87), green: blend(0.32, 0.67, 0.79, 0.43),
+      blue: blend(0.52, 0.59, 0.97, 0.52))
+    let light = Color(
+      red: blend(0.46, 1, 0.72, 1), green: blend(0.55, 0.83, 0.91, 0.64),
+      blue: blend(0.92, 0.64, 1, 0.42))
+    return ZStack {
       LinearGradient(
         colors: [horizon, sky], startPoint: UnitPoint(x: 0.5, y: -0.45),
         endPoint: UnitPoint(x: 0.56, y: 0.6))
       RadialGradient(
         colors: [light, horizon.opacity(0.8), horizon.opacity(0)], center: .bottomLeading,
-        startRadius: 10, endRadius: 115)
+        startRadius: 10, endRadius: 115
+      ).opacity((1 - w.night * 0.72) * (room?.weather == "clear" ? 1 : 0.56))
       if room?.weather == "clear" {
-        clearSky(night: false)
+        if w.night > 0 { clearSky(night: true).opacity(w.night) }
+        if w.night < 1 { clearSky(night: false).opacity(1 - w.night) }
       } else {
         cornerCloud.offset(x: 9, y: 15)
       }
-    }
+    }.animation(skyMoving ? .easeInOut(duration: 1.2) : nil, value: w)
   }
   private var cornerCloud: some View {
     Image(systemName: "cloud.fill").font(.system(size: 38))
@@ -233,7 +240,7 @@ struct Panel: View {
               .position(x: CGFloat((i * 73 + 21) % 275), y: CGFloat((i * 29 + 12) % 83))
           }
           Image(systemName: "sparkle").font(.caption2).foregroundStyle(honey)
-            .brightness(0.15 * twinkle(t, every: 14)).offset(x: -65, y: -26)
+            .brightness(0.15 * twinkle(t, every: 14)).offset(x: -37, y: -31)
         } else {
           // Keep both cloud banks at the edges, clear of the two lines of text.
           cornerCloud.offset(x: -7 + 18 * sin(t * 0.084), y: 12 + 1.4 * sin(t * 0.13))
@@ -255,6 +262,9 @@ struct Panel: View {
     case "celebrate": return "这一轮，我们做到了！"
     case "wake": return "唔……我可没睡过头。"
     case "happy", "shy": return "小心，我的眼镜要歪啦。"
+    case "watch" where room?.weather == "storm": return "听，远处打雷了。"
+    case "watch" where room?.weather == "snow": return "又一片雪花！"
+    case "watch" where room?.weather == "fog": return "雾把对岸藏起来了。"
     case "watch" where room?.weather == "rain": return "雨声里，好像藏着一句诗。"
     default: return "给你留了靠窗的位置。"
     }
@@ -282,6 +292,9 @@ struct Panel: View {
   var main: some View {
     Group {
       banner
+      if let status = room?.status, !status.isEmpty {
+        Text(status).font(.caption).foregroundStyle(.secondary)
+      }
       statistics
       if model.usageSaveFailed {
         Text("屏前时长暂未保存，正在重试").font(.caption).foregroundStyle(.orange)
@@ -403,15 +416,22 @@ struct Panel: View {
             set: { model.channel.send(["op": "settings", "weather": $0]) })
         ) {
           Text("自动").tag("auto")
+          Text("跟随当地").tag("local")
           Text("晴朗").tag("clear")
+          Text("阴天").tag("cloudy")
           Text("下雨").tag("rain")
           Text("飘雪").tag("snow")
           Text("雷雨").tag("storm")
           Text("雾天").tag("fog")
         }.labelsHidden().fixedSize()
       }.padding(.horizontal, 9).frame(height: 37)
+      if room?.settings.weather == "local" {
+        Text(weatherDetail).font(.caption).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 9)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       preferenceSwitch(
-        "clock", "跟随香港时间",
+        "clock", room?.settings.weather == "local" ? "跟随当地时间" : "跟随香港时间",
         isOn: Binding(
           get: { room?.settings.fixedMinute == -1 },
           set: { on in

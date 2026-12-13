@@ -244,7 +244,7 @@ export function immersive(data, v, memories, hooks) {
         clockText(Math.ceil(remaining(data.timer) / 1000))
     clock.style.setProperty('--size', prefs.size)
     clock.style.opacity = prefs.opacity
-    clock.classList.toggle('day', mode !== 'night' && sky.hour >= 7 && sky.hour < 17)
+    clock.classList.toggle('day', mode !== 'night' && sky.phase === 'day')
     if (prefs.position !== 'auto') corner = prefs.position
     else if (innerWidth < 620 && innerHeight > innerWidth * 1.35 && mode === 'study') corner = 'tr'
     else if (!corner || now - entered < 650 || now - lastCorner > 12000 || chosen !== v.director.shot) {

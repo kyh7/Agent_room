@@ -1,6 +1,14 @@
 import { greetings } from './festive.js'
-import { interactions, studyPlace, activityDuration, chooseTarget, nextHabit, labelFor } from './habits.js'
-import { climate } from './life.js'
+import {
+  interactions,
+  studyPlace,
+  activityDuration,
+  chooseTarget,
+  nextHabit,
+  labelFor,
+  weatherLine
+} from './habits.js'
+import { bedtime, climate } from './life.js'
 import { gestures } from './gestures.js'
 import * as T from 'three'
 import { group, ball, ring, line, shadow, mesh, flat, batch } from './shapes.js'
@@ -241,11 +249,11 @@ export function companion(scene, data, feedback) {
     elapsed = 0
     if (name === 'sleep') shiftAt = between(21, 52)
     feedback.prepare(name === 'drink' ? target?.id : undefined)
-    let label = labelFor(name, climate(data.settings).weather)
-    if (name === 'sleep') {
-      const hour = climate(data.settings).hour
-      nightSleep = hour < 7 || hour >= 22
-    }
+    const sky = climate(data.settings)
+    let label = labelFor(name, sky)
+    if (name === 'sleep') nightSleep = bedtime(sky)
+    const line = weatherLine(name, sky)
+    if (line) feedback.say(line)
     const studying = name === 'study' || name === 'focus'
     const place =
       target?.type === 'chair' && (studying || name === 'pause')
@@ -542,15 +550,8 @@ export function companion(scene, data, feedback) {
       edit = value
       reconcile()
     },
-    onTimeChange(hour) {
-      if (
-        !feedback.shared() &&
-        !feedback.hold?.(state) &&
-        state === 'sleep' &&
-        nightSleep &&
-        hour >= 7 &&
-        hour < 22
-      )
+    onTimeChange(sky) {
+      if (!feedback.shared() && !feedback.hold?.(state) && state === 'sleep' && nightSleep && !bedtime(sky))
         act('wake', null, true)
     },
     get target() {
