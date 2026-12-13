@@ -1,7 +1,10 @@
 #!/bin/bash
-set -eu
-mkdir -p macos/.build/modules test-results/local
-xcrun swiftc -swift-version 5 -module-cache-path macos/.build/modules -target arm64-apple-macosx14 \
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir -p test-results/local
+xcrun swiftc -swift-version 5 -module-cache-path "$work/modules" -target arm64-apple-macosx14 \
   macos/{Channel,LocalWeather,Panel,BannerWeather,Portrait,ScreenUsage}.swift tests/weather/main.swift \
-  -o macos/.build/test-weather
-macos/.build/test-weather --schedule
+  -o "$work/test-weather"
+"$work/test-weather" --schedule
+BULE_WEATHER_TEST="$work/test-weather" node tests/weather/paired.js "$@"

@@ -14,7 +14,9 @@
 
 Apple Silicon Mac 可直接双击根目录的 **BULE.app**。首次请用原来保存装修的浏览器和地址打开一次小屋。菜单栏和网页共享作息、专注、天气、足迹与日历。关掉网页后，BULE 仍会继续生活。
 
-[查看构建、安装、自启、卸载、数据迁移和恢复说明](docs/macos.md)
+[查看构建、安装、自启、卸载、数据迁移和恢复说明](docs/macos.md) · [性能实测与复测方法](docs/performance.md)
+
+运行 `npm run clean` 预览可再生文件，检查后用 `npm run clean:apply` 清理。请保留 `.bule`、`macos/.build` 和 `test-results` 中的存档和未跟踪源码。
 
 ![菜单栏角色状态](docs/menu-icons.png)
 

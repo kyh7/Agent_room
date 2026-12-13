@@ -31,6 +31,11 @@ export function audio(data, onLocalChange) {
   })
   const prefs = mixer(data, local),
     { mix } = prefs
+  const ambience = [...Object.keys(groups['自然环境']), ...Object.keys(groups['城市环境'])]
+  let unlocked = false,
+    wake,
+    suspend,
+    running = false
   let ctx,
     master,
     meter,
@@ -48,23 +53,49 @@ export function audio(data, onLocalChange) {
   const effectiveNight = () => nightOverride ?? night
   const audible = () =>
     !mix.muted &&
+    data.settings.volume > 0 &&
+    fade < 1 &&
     Object.values(levels(data.settings, mix, climate(data.settings), effectiveNight())).some((v) => v > 0)
 
   function update() {
     const s = data.settings
     active = levels(s, mix, climate(s), effectiveNight())
     const masterLevel = mix.muted ? 0 : s.volume * (1 - fade)
-    local.sync(masterLevel > 0.001 && active.local > 0)
+    const playLocal = masterLevel > 0.001 && active.local > 0
+    const needed =
+      masterLevel > 0 &&
+      Object.keys(active).some(
+        (k) => active[k] > 0 && (k !== 'local' || (playLocal && local.count && !local.paused))
+      )
+    if (unlocked && !ctx && (needed || (playLocal && local.count))) initialize()
+    local.sync(playLocal)
     if (!ctx) return
+    clearTimeout(wake)
+    if (!needed) {
+      if (running) {
+        running = false
+        master.gain.setTargetAtTime(0, ctx.currentTime, 0.03)
+        // Let the short release finish before freezing the audio clock.
+        suspend = setTimeout(() => {
+          if (!running) ctx.suspend().catch(() => {})
+        }, 450)
+      } else if (!suspend && ctx.state === 'running') ctx.suspend().catch(() => {})
+      return
+    }
+    clearTimeout(suspend)
+    suspend = null
+    if (!running || ctx.state === 'suspended') ctx.resume().catch(() => {})
+    running = true
     master.gain.setTargetAtTime(masterLevel, ctx.currentTime, 0.145)
     for (const k in active) {
       buses[k].gain.setTargetAtTime(active[k], ctx.currentTime, 0.42)
       if (!active[k]) delete next[k]
     }
+    schedule()
   }
 
   function sound(k) {
-    if (active[k] && ctx?.state === 'running') synth.event(k)
+    if (running && active[k] && ctx?.state === 'running') synth.event(k)
   }
 
   function resetBar() {
@@ -73,17 +104,22 @@ export function audio(data, onLocalChange) {
   }
 
   function schedule() {
-    if (ctx.state !== 'running') return
+    if (!running || ctx.state !== 'running') return
     const now = ctx.currentTime,
       s = data.settings,
       sky = climate(s)
-    for (const k of [...Object.keys(groups['自然环境']), ...Object.keys(groups['城市环境'])]) {
+    let delay = Infinity
+    for (const k of ambience) {
       if (!active[k] || (k === 'thunder' && sky.weather === 'storm')) continue
       if (next[k] === undefined) next[k] = now + ({ thunder: 15, horn: 9, birds: 1 }[k] ?? 0)
       if (now >= next[k]) next[k] = now + synth.event(k)
+      delay = Math.min(delay, (next[k] - now) * 1000)
     }
     const second = Math.floor(Date.now() / 1000)
-    if (s.fixedMinute < 0 && lastSecond !== second && data.items.some((i) => i.type === 'clock')) {
+    const clock =
+      (active.tick || active.chime) && s.fixedMinute < 0 && data.items.some((i) => i.type === 'clock')
+    if (clock) delay = Math.min(delay, 1000 - (Date.now() % 1000))
+    if (clock && lastSecond !== second) {
       if (lastSecond === second - 1) sound('tick')
       if (
         lastHour !== undefined &&
@@ -95,13 +131,13 @@ export function audio(data, onLocalChange) {
       lastHour = Math.floor(sky.hour)
     }
     lastSecond = second
+    const activeSynth = synthMusicKeys.filter((k) => active[k] > 0)
     if (now >= barAt) {
       const opts = {
         song: mix.song,
         sky,
         quiet: !!effectiveNight() || sky.hour < 6 || sky.hour >= 23
       }
-      const activeSynth = synthMusicKeys.filter((k) => active[k] > 0)
       if (activeSynth.length) {
         let barLen = 3.12
         if (mix.song !== 'auto' && songs[mix.song]) {
@@ -117,40 +153,47 @@ export function audio(data, onLocalChange) {
         bar++
       }
     }
+    if (activeSynth.length) delay = Math.min(delay, (barAt - now) * 1000)
+    if (Number.isFinite(delay)) wake = setTimeout(schedule, Math.max(10, delay))
   }
 
   function unlock() {
     if (!window.AudioContext) return
-    if (!ctx) {
-      ctx = new AudioContext()
-      master = ctx.createGain()
-      master.gain.value = 0
-      const limiter = ctx.createDynamicsCompressor()
-      limiter.threshold.value = -10
-      limiter.knee.value = 18
-      limiter.ratio.value = 4
-      limiter.attack.value = 0.008
-      limiter.release.value = 0.18
-      meter = ctx.createAnalyser()
-      limiter.connect(master).connect(meter).connect(ctx.destination)
+    const first = !unlocked
+    unlocked = true
+    if (first || (running && ctx.state === 'suspended')) update()
+  }
 
-      const reverbSend = ctx.createGain()
-      reverbSend.gain.value = 0.3
-      const reverb = createReverb(ctx)
-      reverbSend.connect(reverb).connect(limiter)
-
-      for (const k in tracks) {
-        buses[k] = ctx.createGain()
-        buses[k].gain.value = 0
-        buses[k].connect(limiter)
-        if (synthMusicKeys.includes(k)) buses[k].connect(reverbSend)
-      }
-      local.connect(ctx, buses.local)
-      synth = synthesizer(ctx, buses)
-      setInterval(schedule, 83)
-      update()
+  function initialize() {
+    ctx = new AudioContext()
+    ctx.onstatechange = () => {
+      clearTimeout(wake)
+      if (running) schedule()
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    master = ctx.createGain()
+    master.gain.value = 0
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.value = -10
+    limiter.knee.value = 18
+    limiter.ratio.value = 4
+    limiter.attack.value = 0.008
+    limiter.release.value = 0.18
+    meter = ctx.createAnalyser()
+    limiter.connect(master).connect(meter).connect(ctx.destination)
+
+    const reverbSend = ctx.createGain()
+    reverbSend.gain.value = 0.3
+    const reverb = createReverb(ctx)
+    reverbSend.connect(reverb).connect(limiter)
+
+    for (const k in tracks) {
+      buses[k] = ctx.createGain()
+      buses[k].gain.value = 0
+      buses[k].connect(limiter)
+      if (synthMusicKeys.includes(k)) buses[k].connect(reverbSend)
+    }
+    local.connect(ctx, buses.local)
+    synth = synthesizer(ctx, buses)
   }
 
   function toggle() {

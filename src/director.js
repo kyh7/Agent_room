@@ -128,6 +128,7 @@ function subject(bule) {
 }
 export function director(mode, prefs, bule, data, previous) {
   const pose = { ...(previous ?? wide) }
+  let revision = 0
   let layout = data.items
   let from = { ...pose },
     to = pose,
@@ -193,7 +194,10 @@ export function director(mode, prefs, bule, data, previous) {
       )
         change(suggestion, 8.5)
     }
+    const changing =
+      elapsed < duration || (mode === 'room' && prefs.drift) || (mode === 'cinema' && prefs.motion)
     elapsed += dt
+    if (!changing && dt > 0) return
     const u = duration ? Math.min(1, elapsed / duration) : 1
     const a = u * u * u * (10 + u * (-15 + 6 * u))
     for (const k in to) pose[k] = from[k] + (to[k] - from[k]) * a
@@ -205,12 +209,16 @@ export function director(mode, prefs, bule, data, previous) {
       pose.span *= 1 - 0.028 * drift
       pose.cx += 0.063 * drift
     }
+    revision++
   }
   tick(0)
   return {
     tick,
     mode,
     pose,
+    get revision() {
+      return revision
+    },
     select(name) {
       manual = true
       locked = false

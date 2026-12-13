@@ -1,5 +1,4 @@
 import { createServer } from 'node:net'
-import { createServer as http } from 'node:http'
 import { createInterface } from 'node:readline'
 import {
   existsSync,
@@ -35,7 +34,7 @@ const atomic = (path, value) => {
 }
 const read = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null)
 const encode = (v) => JSON.stringify(v) + '\n'
-let s, lastDay, lastMemory, lastView, next, idle, webServer, url, opening
+let s, lastDay, lastMemory, lastState, lastView, next, idle, webServer, url, opening
 const clients = new Map(),
   pages = new Map()
 function load() {
@@ -55,6 +54,7 @@ function load() {
     throw Error('无法识别生活存档')
   s.memory = mergeMemory(old, s.memory)
   lastMemory = encode(old)
+  lastState = encode(s)
   atomic(at('instance'), randomUUID())
 }
 function save(now) {
@@ -64,30 +64,35 @@ function save(now) {
     if (!existsSync(copy) || dateKey(statSync(copy).mtimeMs) !== day) atomic(copy, readFileSync(file))
   }
   lastDay = day
-  atomic(file, encode(s))
+  lastState = encode(s)
+  atomic(file, lastState)
   const m = encode(s.memory)
   if (lastMemory !== m) {
     atomic(memoryFile, m)
     lastMemory = m
   }
 }
-function send(socket, web) {
-  if (socket.writableLength > 4000000) return socket.destroy()
-  socket.write(encode(snapshot(s, Date.now(), web)))
+function send(socket, payload) {
+  if (!socket.writable || socket.writableLength > 4000000) return socket.destroy()
+  socket.write(payload)
 }
 function update(cmd = {}) {
   const now = Date.now()
-  const before = encode(s)
   reduce(s, cmd, now)
-  const changed = before !== encode(s)
+  const changed = lastState !== encode(s)
   if (changed) {
     s.rev++
     save(now)
   }
   const minute = Math.floor(now / 60000)
-  if (changed || lastView !== minute || cmd.op === 'refresh' || cmd.op === 'forecast') {
+  const refresh = cmd.op === 'refresh' && cmd.sustain == null
+  if (changed || lastView !== minute || refresh || cmd.op === 'forecast') {
     lastView = minute
-    for (const [client, web] of clients) send(client, web)
+    const packets = {}
+    for (const [client, web] of clients) {
+      packets[web] ??= encode(snapshot(s, now, web))
+      send(client, packets[web])
+    }
   }
   clearTimeout(next)
   const wake = Math.min(
@@ -104,6 +109,7 @@ function retire() {
 }
 async function home(root, port) {
   if (url && webServer?.listening) return url
+  const { createServer: http } = await import('node:http')
   const middleware = endpoint(dir)
   const types = {
     html: 'text/html; charset=utf-8',
@@ -173,6 +179,8 @@ function client(socket) {
     retire()
   })
   const lines = createInterface({ input: socket })
+  // readline forwards late socket errors even when the socket has its own listener.
+  lines.on('error', () => socket.destroy())
   lines.on('line', (line) => {
     let cmd
     try {
@@ -194,14 +202,16 @@ function client(socket) {
       )
       return
     }
-    if (cmd.op === 'subscribe' && !cmd.web && cmd.root && existsSync(at('served')))
-      home(cmd.root, cmd.port).catch(() => {})
+    if (cmd.op === 'subscribe' && !cmd.web && cmd.root && existsSync(at('served'))) {
+      opening ??= home(cmd.root, cmd.port).finally(() => (opening = null))
+      opening.catch(() => {})
+    }
     update(cmd)
     if (cmd.op === 'subscribe') {
       clearTimeout(idle)
       clients.set(socket, !!cmd.web)
       if (cmd.web) pages.set(socket, { browser: cmd.browser, origin: cmd.origin })
-      send(socket, !!cmd.web)
+      send(socket, encode(snapshot(s, Date.now(), !!cmd.web)))
     } else if (!clients.has(socket)) socket.end(encode({ ok: true }))
   })
 }

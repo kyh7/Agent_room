@@ -17,7 +17,8 @@ init()
 const canvas = $('#room'),
   popover = $('#popover'),
   dialog = $('dialog'),
-  bubble = $('#bubble')
+  bubble = $('#bubble'),
+  snooze = $('#snooze')
 const canMigrate = backup()
 let stored = true,
   data
@@ -117,10 +118,11 @@ const v = view(data, {
   particles() {
     say('♥', true)
   },
-  frame(p, pixel) {
-    const snooze = $('#snooze')
-    snooze.hidden =
-      v.bule.state !== 'sleep' || (!bubble.hidden && !document.body.classList.contains('quiet'))
+  frame(position, pixel) {
+    const hide = v.bule.state !== 'sleep' || (!bubble.hidden && !document.body.classList.contains('quiet'))
+    if (hide !== snooze.hidden) snooze.hidden = hide
+    if (hide && bubble.hidden) return
+    const p = v.screen(position)
     if (!snooze.hidden) {
       snooze.style.left = p.x + pixel * 0.42 + 'px'
       snooze.style.top = p.y - pixel * 0.68 + 'px'
@@ -151,7 +153,8 @@ let deferredPanel
 const display = immersive(data, v, memories, {
   ready: () => !v.editing && !panel && !booting && !drag,
   sustain: () => {
-    if (current) command({ op: 'refresh', sustain: current.event.id })
+    if (current && current.event.until < Date.now() + 36000)
+      command({ op: 'refresh', sustain: current.event.id })
   },
   control: action,
   start: startSession,
@@ -196,8 +199,11 @@ function receive(state, first) {
   try {
     const old = current
     current = state
-    data.journal = state.journal
-    memories.accept(state.memory)
+    const changed = first || state.rev !== old?.rev
+    if (changed) {
+      data.journal = state.journal
+      memories.accept(state.memory)
+    }
     const layoutChanged = state.layoutChanged !== old?.layoutChanged
     if (
       layoutChanged &&
@@ -250,7 +256,8 @@ function receive(state, first) {
       pendingGreeting = state.greeting
     }
     if (['calendar', 'journal', 'weather'].includes(panel)) openPanel(panel)
-    save()
+    if (changed) save()
+    if (display.mode) display.refresh()
     if (first) {
       arrivedDay = ''
       arrive()
@@ -260,17 +267,14 @@ function receive(state, first) {
     applying = false
   }
 }
+let greetingWake
 function greet() {
-  if (
-    !pendingGreeting ||
-    display.mode ||
-    document.hidden ||
-    v.editing ||
-    panel ||
-    data.timer ||
-    v.bule.state === 'celebrate'
-  )
+  clearTimeout(greetingWake)
+  if (!pendingGreeting || document.hidden) return
+  if (display.mode || v.editing || panel || data.timer || v.bule.state === 'celebrate') {
+    greetingWake = setTimeout(greet, 1000)
     return
+  }
   const entry = pendingGreeting
   pendingGreeting = null
   if (dateKey(entry.at) !== dateKey()) return
@@ -373,11 +377,15 @@ function finishSession(done) {
   } else v.bule.act('stretch')
   if (done) openPanel(study ? 'complete' : 'rested')
 }
+let timerWake
 function checkTimer() {
+  clearTimeout(timerWake)
   if (!data.timer) return
   const left = remaining(data.timer)
   if (!left && !sync.live) return finishSession(true)
-  updateSession(left, data.timer.minutes * 60000)
+  if (!document.hidden) updateSession(left, data.timer.minutes * 60000)
+  if (!left || data.timer.paused || (document.hidden && sync.live)) return
+  timerWake = setTimeout(checkTimer, document.hidden ? left : ((left - 1) % 1000) + 1)
 }
 function toggle(key) {
   data.settings[key] = !data.settings[key]
@@ -805,24 +813,32 @@ async function boot() {
 boot()
 // Only an actual visit, return to the foreground or user input marks a new day.
 for (const name of ['pageshow', 'focus', 'pointerdown', 'keydown']) window.addEventListener(name, arrive)
-setInterval(() => {
-  if (booting) return
-  checkTimer()
-  greet()
-}, 250)
-setInterval(() => {
-  const s = climate(data.settings)
-  if (s.minute !== v.minute || s.weather !== v.weather) v.environment()
-}, 1000)
+let skyWake
+function scheduleSky() {
+  clearTimeout(skyWake)
+  if (document.hidden && !sound.audible()) return
+  skyWake = setTimeout(
+    () => {
+      v.environment()
+      scheduleSky()
+    },
+    60000 - (Date.now() % 60000) + 10
+  )
+}
+scheduleSky()
 window.addEventListener('pagehide', save)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) save()
-  else {
+  if (document.hidden) {
+    save()
+    if (!booting) checkTimer()
+  } else {
     arrive()
     command({ op: 'refresh' })
     if (!booting) checkTimer()
     v.environment()
+    greet()
   }
+  scheduleSky()
 })
 if (import.meta.env.DEV && location.search.includes('test'))
   window.app = { sound, display, data, view: v, editor: e, sync }

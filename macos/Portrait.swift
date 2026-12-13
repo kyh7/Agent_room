@@ -6,18 +6,18 @@ enum Portrait {
     action == "read" || action == "study" || action == "focus"
   }
 
-  // The status item and panel share a clock. Allow one slow timer tick of lead-in.
+  // The status item and panel share the activity clock.
   private static func readingTime(_ state: Room?, _ t: Double) -> Double {
     max(0, t - (state?.event.at ?? 0) / 1000).truncatingRemainder(dividingBy: 8)
   }
-  static func turnWindow(_ state: Room?, _ t: Double) -> Bool {
-    (1.3...4.1).contains(readingTime(state, t))
+  // Keep the cache independent of Room, especially its journal and changing clock.
+  struct Pose: Hashable {
+    let prop: String
+    let reading, hat: Bool
+    var cycle, page, drift, bob, snow: Double
   }
 
-  static func draw(_ state: Room?, _ t: Double, size: CGFloat = 24, override: String? = nil)
-    -> NSImage
-  {
-    let small = size == 24
+  static func pose(_ state: Room?, _ t: Double, override: String? = nil) -> Pose {
     let action = override ?? state?.event.action ?? "idle"
     let prop: String
     switch action {
@@ -30,16 +30,99 @@ enum Portrait {
       prop = override ?? state?.festival ?? decoration
     }
     let reading = isReading(action)
-    let pageTime = reading ? readingTime(state, t) : 0
+    let hat = prop == "present"
+      && (state?.day.hasSuffix("12-25") == true || state?.day.hasSuffix("12-24") == true)
+    return Pose(
+      prop: prop, reading: reading, hat: hat, cycle: t.truncatingRemainder(dividingBy: 12),
+      page: reading ? readingTime(state, t) : 0,
+      drift: ["sleep", "fog", "drink", "stars", "celebrate", "present", "happy"].contains(prop)
+        ? sin(t * 1.6) : 0,
+      bob: prop == "celebrate" ? -1.9 * abs(sin(t * 4)) : prop == "sleep" ? 0.38 * sin(t * 1.5) : 0,
+      snow: prop == "snow" ? t.truncatingRemainder(dividingBy: 7) : 0)
+  }
+
+  // Sample the same curves at visible changes. No timer runs through the long still section.
+  static func status(_ state: Room?, at time: Double, moving: Bool, compact: Bool = false) -> (Pose, Double) {
+    var p = pose(state, moving ? time : 0)
+    guard moving else { return (p, .infinity) }
+    let pulse = [0.0, 0.27, 0.74, 1.09, 1.29, 1.68, 2.0, 12.0]
+    let boundary = pulse.firstIndex { $0 > p.cycle }!
+    var delay = pulse[boundary] - p.cycle + (p.cycle >= 2 ? pulse[1] : 0)
+    p.cycle = p.cycle >= 2 ? 0 : pulse[boundary - 1]
+    if p.reading && compact && state?.event.auto == true {
+      // In a 24pt automatic reading pose the gaze alone moves < 0.3pt.
+      // Concentrate samples around the fast edge crossing, retaining the same 8s cycle.
+      let frames = [0.0, 2.4, 2.79, 2.94, 3.06, 3.16, 3.26, 3.37, 3.51, 3.69, 3.95, 8.0]
+      let next = frames.firstIndex { $0 > p.page }!
+      delay = min(delay, frames[next] - p.page)
+      p.page = frames[next - 1]
+      if p.page >= 3.95 { p.page = 0 }
+    } else if p.reading {
+      // Flip for 1.55s every 8s. In between, only the gaze moves.
+      let step = (2.4..<3.95).contains(p.page) ? 1.0 / 12 : 1.0
+      let start = p.page < 2.4 ? 0.0 : p.page < 3.95 ? 2.4 : 3.95
+      let end = p.page < 2.4 ? 2.4 : p.page < 3.95 ? 3.95 : 8.0
+      let key = start + floor((p.page - start) / step) * step
+      delay = min(delay, min(end, key + step) - p.page)
+      p.page = key
+    }
+    switch p.prop {
+    case "snow":
+      p.snow = floor(p.snow * 2) / 2
+      delay = min(delay, 0.5 - time.truncatingRemainder(dividingBy: 0.5))
+    case "celebrate":
+      delay = min(delay, 1 / 12)
+    case "sleep", "drink", "fog", "stars", "present", "happy":
+      p.drift = (p.drift * 4).rounded() / 4
+      p.bob = (p.bob * 8).rounded() / 8
+      delay = min(delay, 0.45)
+    default: break
+    }
+    return (p, delay)
+  }
+
+  // AppKit can request the same template several times for different status bar replicas.
+  // Render each scale once, without retaining a vector drawing closure per replica.
+  static func template(_ pose: Pose) -> NSImage {
+    let vector = draw(pose, size: 24)
+    let image = NSImage(size: vector.size)
+    for scale in [1, 2] {
+      guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 24 * scale, pixelsHigh: 20 * scale,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+        let context = NSGraphicsContext(bitmapImageRep: rep)
+      else { return vector }
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = context
+      context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+      vector.draw(in: NSRect(origin: .zero, size: vector.size))
+      NSGraphicsContext.restoreGraphicsState()
+      rep.size = vector.size
+      image.addRepresentation(rep)
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  static func draw(_ state: Room?, _ t: Double, size: CGFloat = 24, override: String? = nil)
+    -> NSImage
+  {
+    draw(pose(state, t, override: override), size: size)
+  }
+
+  static func draw(_ pose: Pose, size: CGFloat) -> NSImage {
+    let small = size == 24
+    let prop = pose.prop, reading = pose.reading, pageTime = pose.page, hat = pose.hat
     let progress = min(1, max(0, (pageTime - 2.4) / 1.55))
     let turn = progress * progress * (3 - 2 * progress)
     let lift = sin(.pi * turn)
     let night = prop == "sleep"
     let joy = ["happy", "celebrate", "shy"].contains(prop)
-    let cycle = t.truncatingRemainder(dividingBy: 12)
+    let cycle = pose.cycle
     let pulse = cycle < 2 ? sin(cycle * .pi / 2) : 0
     let bob =
-      prop == "celebrate" ? -1.9 * abs(sin(t * 4)) : (night ? 0.38 * sin(t * 1.5) : -0.58 * pulse)
+      prop == "celebrate" || night ? pose.bob : -0.58 * pulse
     let image = NSImage(size: NSSize(width: size, height: size * 20 / 24), flipped: true) { rect in
       guard let c = NSGraphicsContext.current?.cgContext else { return false }
       c.scaleBy(x: rect.width / 24, y: rect.width / 24)
@@ -91,9 +174,6 @@ enum Portrait {
         "snow", "sleep", "lantern", "moon", "stars", "happy", "celebrate", "present", "drink",
       ].contains(prop)
       let rain = prop == "rain" || prop == "storm"
-      let hat =
-        prop == "present"
-        && (state?.day.hasSuffix("12-25") == true || state?.day.hasSuffix("12-24") == true)
       c.saveGState()
       c.translateBy(x: side ? 9.8 : 12, y: (rain ? 12.3 : 10.1) + bob)
       c.rotate(by: 0.048 * pulse)
@@ -241,7 +321,7 @@ enum Portrait {
         oval(12, 15, 0.86, 0.86)
       }
       c.restoreGState()
-      let drift = sin(t * 1.6)
+      let drift = pose.drift
       paint(cream)
       switch prop {
       case "sleep":
@@ -256,7 +336,7 @@ enum Portrait {
           line([x, y, x + 5, y], small ? 0.9 : 0.55)
         }
       case "snow":
-        let a = 3.1 + t.truncatingRemainder(dividingBy: 7) * 1.9
+        let a = 3.1 + pose.snow * 1.9
         for k in 0..<3 {
           let rad = Double(k) * Double.pi / 3
           let dx = 2.15 * cos(rad)

@@ -1,7 +1,7 @@
 import AppKit
 
 // Render at each required resolution so Finder gets the same monocle as the menu.
-let set = "macos/.build/BULE.iconset/"
+let set = CommandLine.arguments[1] + "/"
 try FileManager.default.createDirectory(atPath: set, withIntermediateDirectories: true)
 for base in [16, 32, 128, 256, 512] {
   for scale in [1, 2] {

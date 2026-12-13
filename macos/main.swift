@@ -16,9 +16,14 @@ func png(_ image: NSImage, _ path: String) {
   private var usage = ScreenUsage(
     file: URL(fileURLWithPath: Config.directory).appendingPathComponent("screen-time.json"))
   private var usageTimer: Timer?
+  private var nearIdleLimit = false
   private var screenLocked = false
-  private var suspended = false
-  private var lastIcon = "", lastTitle = ""
+  private var sleeping = false, displayAsleep = false, inactive = false
+  private var suspended: Bool { sleeping || displayAsleep || inactive || screenLocked }
+  private var reduceMotion = false
+  private var lastIcon: Portrait.Pose?
+  private var images = [Portrait.Pose: NSImage]()
+  private var lastTitle = "", lastLabel = ""
   private var testStep = 0
   private let paired = Config.test && CommandLine.arguments.contains("--paired")
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -33,10 +38,12 @@ func png(_ image: NSImage, _ path: String) {
     }
     panel.behavior = .transient
     panel.delegate = self
-    let host = NSHostingController(rootView: Panel(model: model))
-    host.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
-    panel.contentViewController = host
-    model.refresh = { [weak self] in self?.paint(reset: true) }
+    model.refresh = { [weak self] in self?.paint() }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(powerChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     model.channel.received = { [weak self] data in self?.receive(data) }
     let center = NSWorkspace.shared.notificationCenter
     for name in [
@@ -64,8 +71,7 @@ func png(_ image: NSImage, _ path: String) {
     screenLocked =
       (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
       ?? false
-    scheduleUsage()
-    paint()
+    powerChanged()
     model.channel.start()
     if Config.test {
       DispatchQueue.main.asyncAfter(deadline: .now() + (paired ? 65 : 18)) {
@@ -75,11 +81,12 @@ func png(_ image: NSImage, _ path: String) {
     }
   }
   private func sampleUsage(flush: Bool = false) {
-    let active = !suspended && !screenLocked
+    let active = !suspended
     let idle =
       active
       ? CGEventSource.secondsSinceLastEventType(
         .combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!) : 0
+    nearIdleLimit = idle >= ScreenUsage.idleLimit - 35
     do {
       try usage.sample(
         now: Date(), uptime: ProcessInfo.processInfo.systemUptime,
@@ -88,15 +95,19 @@ func png(_ image: NSImage, _ path: String) {
     } catch {
       model.usageSaveFailed = true
     }
-    if model.screenSeconds != usage.seconds { model.screenSeconds = usage.seconds }
+    if model.panelVisible {
+      model.screenSeconds = usage.seconds
+      model.now = Date()
+    }
   }
   private func scheduleUsage() {
     usageTimer?.invalidate()
     sampleUsage()
-    guard !suspended, !screenLocked else { return }
-    let interval: TimeInterval = panel.isShown ? 1 : 10
-    let next = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.sampleUsage() }
+    guard !suspended else { return }
+    // Preserve the ten-second resolution around the idle cutoff and the first input after it.
+    let interval: TimeInterval = model.panelVisible ? 1 : nearIdleLimit ? 10 : 30
+    let next = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.scheduleUsage() }
     }
     next.tolerance = interval / 10
     RunLoop.main.add(next, forMode: .common)
@@ -105,35 +116,57 @@ func png(_ image: NSImage, _ path: String) {
   func popoverDidShow(_ notification: Notification) {
     model.panelVisible = true
     scheduleUsage()
+    paint()
   }
   func popoverDidClose(_ notification: Notification) {
     model.panelVisible = false
+    panel.contentViewController = nil
     scheduleUsage()
+    paint()
   }
   func applicationWillTerminate(_ notification: Notification) { sampleUsage(flush: true) }
+  @objc private func powerChanged() {
+    if suspended && panel.isShown { panel.performClose(nil) }
+    reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    model.powerSaving = suspended || ProcessInfo.processInfo.isLowPowerModeEnabled
+    scheduleUsage()
+    paint()
+  }
   @objc private func lockChanged(_ notification: Notification) {
     let locked = notification.name.rawValue == "com.apple.screenIsLocked"
     if locked { sampleUsage(flush: true) }
     screenLocked = locked
-    scheduleUsage()
+    resumeIfVisible()
   }
   @objc func sleepScreen(_ notification: Notification) {
-    if notification.name == NSWorkspace.willSleepNotification { localWeather.systemSleep() }
     sampleUsage(flush: true)
-    suspended = true
-    scheduleUsage()
-    timer?.invalidate()
+    switch notification.name {
+    case NSWorkspace.willSleepNotification:
+      sleeping = true
+      localWeather.systemSleep()
+    case NSWorkspace.screensDidSleepNotification: displayAsleep = true
+    default: inactive = true
+    }
+    powerChanged()
   }
   @objc func wake(_ notification: Notification) {
-    if notification.name == NSWorkspace.didWakeNotification { localWeather.systemWake() }
-    suspended = false
-    scheduleUsage()
-    clockChanged()
+    switch notification.name {
+    case NSWorkspace.didWakeNotification:
+      sleeping = false
+      localWeather.systemWake()
+    case NSWorkspace.screensDidWakeNotification: displayAsleep = false
+    default: inactive = false
+    }
+    resumeIfVisible()
+  }
+  private func resumeIfVisible() {
+    powerChanged()
+    if !suspended { model.channel.send(["op": "refresh"]) }
   }
   @objc private func clockChanged() {
     sampleUsage()
     model.channel.send(["op": "refresh"])
-    paint(reset: true)
+    paint()
   }
   @objc func toggle() {
     if panel.isShown {
@@ -141,6 +174,12 @@ func png(_ image: NSImage, _ path: String) {
       return
     }
     model.page = "main"
+    sampleUsage()
+    model.screenSeconds = usage.seconds
+    model.now = Date()
+    let host = NSHostingController(rootView: Panel(model: model))
+    host.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+    panel.contentViewController = host
     model.login = SMAppService.mainApp.status == .enabled
     model.channel.send(["op": "visit"])
     if let button = status.button {
@@ -158,13 +197,15 @@ func png(_ image: NSImage, _ path: String) {
     if let state = try? JSONDecoder().decode(Room.self, from: data) {
       let old = model.room
       model.room = state
-      if !Config.test { localWeather.sync(state.settings.weather == "local") }
-      model.connected = true
-      model.error = ""
+      if !Config.test && (!suspended || state.settings.weather != "local") {
+        localWeather.sync(state.settings.weather == "local")
+      }
+      if !model.connected { model.connected = true }
+      if !model.error.isEmpty { model.error = "" }
       if state.event.action == "celebrate" && old?.timer != nil && model.sound && !Config.test {
         NSSound(named: "Glass")?.play()
       }
-      paint(reset: true)
+      paint()
       if paired { verifyPair(state) } else if Config.test { verify(state) }
     } else if let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
       if let urlString = reply["url"] as? String, let url = URL(string: urlString) {
@@ -199,42 +240,45 @@ func png(_ image: NSImage, _ path: String) {
       }
     }
   }
-  private func paint(reset: Bool = false) {
+  private func paint() {
     timer?.invalidate()
     guard !suspended, let b = status.button else { return }
     let now = Date()
-    let moving =
-      model.animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-      && !ProcessInfo.processInfo.isLowPowerModeEnabled
-    let t = moving ? now.timeIntervalSince1970 : 0
+    let moving = model.animate && !model.powerSaving && !reduceMotion
     let state = model.room
-    let action = state?.event.action ?? ""
-    let short = action == "celebrate" || t.truncatingRemainder(dividingBy: 12) < 2
-    let turning = Portrait.isReading(action) && Portrait.turnWindow(state, t)
-    let drift = ["sleep", "rest", "drink", "happy"].contains(action) || state?.weather == "snow"
-    let period = turning ? 0.05 : short ? 0.083 : drift ? 0.3 : 1.0
-    let key = String(Int(t / period))
-    if reset || lastIcon != key {
-      b.image = Portrait.draw(state, t)
-      lastIcon = key
-      b.toolTip = "BULE · " + (state?.label ?? "小屋")
+    let (pose, change) = Portrait.status(
+      state, at: now.timeIntervalSince1970, moving: moving, compact: !model.panelVisible)
+    if lastIcon != pose {
+      if images[pose] == nil {
+        if images.count >= 128 { images.removeAll(keepingCapacity: true) }
+        images[pose] = Portrait.template(pose)
+      }
+      b.image = images[pose]
+      lastIcon = pose
+    }
+    let label = state?.label ?? "小屋"
+    if lastLabel != label {
+      b.toolTip = "BULE · " + label
+      lastLabel = label
     }
     var title = ""
+    var delay = change
     if let session = state?.timer {
       title = (session.paused > 0 ? " Ⅱ " : " ") + session.text(now)
+      let left = session.remaining(now)
+      if session.paused == 0 && left > 0 {
+        delay = min(delay, left - ceil(left) + 1)
+      }
     }
     if title != lastTitle {
       b.title = title
       lastTitle = title
     }
-    guard moving || state?.timer?.paused == 0 else { return }
-    let interval = moving ? period : 1
-    let delay = min(
-      interval, 1 - now.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) + 0.01)
-    let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+    guard delay.isFinite else { return }
+    let next = Timer(timeInterval: max(0.005, delay), repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { self?.paint() }
     }
-    next.tolerance = min(0.06, delay * 0.15)
+    next.tolerance = min(0.04, delay * 0.1)
     RunLoop.main.add(next, forMode: .common)
     timer = next
   }
@@ -290,6 +334,11 @@ func png(_ image: NSImage, _ path: String) {
           exit(2)
         }
       }
+      let (still, delay) = Portrait.status(nil, at: 5, moving: true)
+      precondition(delay > 7 && still == Portrait.status(nil, at: 10, moving: true).0)
+      precondition(Portrait.status(room, at: 1, moving: false).1.isInfinite)
+      let template = Portrait.template(still)
+      precondition(template.isTemplate && template.representations.count == 2)
       let examples = [
         "idle", "sleep", "read", "drink", "celebrate", "rain", "snow", "lantern", "present",
         "focus", "moon", "happy",
@@ -299,7 +348,7 @@ func png(_ image: NSImage, _ path: String) {
         NSColor.white.setFill()
         NSRect(x: 0, y: 0, width: 288, height: 24).fill()
         for (i, name) in examples.enumerated() {
-          let icon = Portrait.draw(nil, 0.38, override: name)
+          let icon = Portrait.template(Portrait.pose(nil, 0.38, override: name))
           precondition(icon.isTemplate)
           icon.draw(
             in: NSRect(x: i * 24, y: 1, width: 24, height: 20), from: .zero, operation: .sourceOver,

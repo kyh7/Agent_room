@@ -1,3 +1,4 @@
+import { frameRate } from './cadence.js'
 import { director } from './director.js'
 import { celebration } from './celebration.js'
 import { climate } from './life.js'
@@ -233,7 +234,8 @@ export function view(data, feedback) {
     for (const k in end) data.camera[k] = view.original[k] + mix * (end[k] - view.original[k])
     updateCamera()
   }
-  let presentation = null
+  let presentation = null,
+    cameraRevision
   function present(mode, prefs) {
     presentation = mode ? director(mode, prefs, bule, data, presentation?.pose) : null
     room.setSky(windowSky(mode))
@@ -268,6 +270,7 @@ export function view(data, feedback) {
     return best
   }
   function updateCamera() {
+    cameraRevision = presentation?.revision
     const c = presentation?.pose ?? data.camera,
       mobile = width < 720
     c.pitch = clamp(c.pitch, 0.12, 1.48)
@@ -407,18 +410,62 @@ export function view(data, feedback) {
     }
   }
   let time = 0,
+    prev = performance.now(),
+    lastInput = prev - 1200,
+    due = 0,
+    rate = 0,
+    animation = null,
+    wake,
+    faded = false
+  function queue() {
+    if (!document.hidden && !faded && animation === null) animation = requestAnimationFrame(draw)
+  }
+  function activity() {
+    lastInput = performance.now()
+    clearTimeout(wake)
+    queue()
+  }
+  function visibility() {
+    clearTimeout(wake)
+    cancelAnimationFrame(animation)
+    animation = null
     prev = performance.now()
+    due = 0
+    if (!document.hidden && !faded) activity()
+  }
+  function setFaded(value) {
+    if (faded === value) return
+    faded = value
+    visibility()
+  }
   function draw(now) {
-    requestAnimationFrame(draw)
-    if (document.hidden || now - prev < (data.settings.eco ? 32 : 14)) return
-    const dt = Math.min(0.08, (now - prev) / 1000)
+    animation = null
+    if (document.hidden || faded) return
+    const fps = frameRate(
+      bule,
+      editing,
+      presentation?.mode,
+      now - lastInput,
+      data.settings.eco,
+      studyView && studyView.t < 1
+    )
+    if (fps !== rate) {
+      rate = fps
+      due = now
+    }
+    // Carry the remainder across vsyncs (including 24 fps on 60/120 Hz displays).
+    if (now + 0.8 < due) return queue()
+    const interval = 1000 / fps
+    due += interval
+    if (due <= now + 0.8) due = now + interval
+    const dt = Math.max(0, Math.min(0.25, (now - prev) / 1000))
     prev = now
     time += dt
     frame++
     if (!presentation) approachDesk(dt)
     else {
       presentation.tick(dt)
-      updateCamera()
+      if (presentation.revision !== cameraRevision) updateCamera()
     }
     bule.tick(dt, time, presentation?.pose ?? data.camera)
     if (studyView && !data.timer && bule.state !== 'celebrate') frameDesk(false)
@@ -437,8 +484,12 @@ export function view(data, feedback) {
       marker.scale.setScalar(0.85 + 0.17 * Math.sin(time * 6))
       marker.material.opacity = 0.74 + 0.24 * Math.sin(time * 6)
     }
-    feedback.frame(screen(bule.p.position), pixel)
+    feedback.frame(bule.p.position, pixel)
     renderer.render(scene, camera)
+    // Skip intermediate callbacks on long holds, but input cancels the wait immediately.
+    const gap = due - performance.now()
+    if (gap > 38) wake = setTimeout(queue, gap - 21)
+    else queue()
   }
   function edit(value) {
     editing = value
@@ -450,8 +501,11 @@ export function view(data, feedback) {
   sync()
   resize()
   window.addEventListener('resize', resize)
-  requestAnimationFrame(draw)
+  document.addEventListener('visibilitychange', visibility)
+  queue()
   return {
+    activity,
+    setFaded,
     bule,
     present,
     freeCorner,

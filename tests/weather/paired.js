@@ -25,7 +25,7 @@ const server = await createServer({
     watch: { ignored: ['**/test-results/**'] }
   }
 })
-const render = 'macos/.build/test-weather'
+const render = process.env.BULE_WEATHER_TEST || 'macos/.build/test-weather'
 const input = []
 const errors = []
 let browser, client, latest

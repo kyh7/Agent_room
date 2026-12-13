@@ -18,9 +18,13 @@
     "mac:verify": "BULE.app/Contents/MacOS/BULE --verify",
     "test:sync": "node tests/reconnect.js && node tests/shared.js",
     "restore": "node service/restore.js",
-    "test:usage": "mkdir -p macos/.build/modules && xcrun swiftc -module-cache-path macos/.build/modules macos/ScreenUsage.swift tests/usage/main.swift -o macos/.build/test-usage && macos/.build/test-usage",
+    "test:usage": "bash tests/usage/build.sh",
     "test:paired": "node tests/paired.js",
-    "test:weather": "bash tests/weather/build.sh && node tests/weather/paired.js"
+    "test:weather": "bash tests/weather/build.sh",
+    "clean": "node scripts/clean.js",
+    "clean:apply": "node scripts/clean.js --apply",
+    "test:performance": "node tests/performance.js",
+    "mac:measure": "bash tests/perf/menu.sh"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.3.1",

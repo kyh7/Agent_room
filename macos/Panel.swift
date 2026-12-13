@@ -7,9 +7,11 @@ final class Model: ObservableObject {
   @Published var error = ""
   @Published var connected = false
   @Published var panelVisible = false
-  @Published var screenSeconds = 0
+  @Published var powerSaving = ProcessInfo.processInfo.isLowPowerModeEnabled
+  var screenSeconds = 0
+  @Published var now = Date()
   @Published var usageSaveFailed = false
-  @Published var login = SMAppService.mainApp.status == .enabled
+  @Published var login = false
   @Published var minutes = 25
   @Published var animate = !UserDefaults.standard.bool(forKey: "still") {
     didSet {
@@ -146,7 +148,7 @@ struct Panel: View {
       .background(.ultraThinMaterial)
   }
   private var skyMoving: Bool {
-    model.panelVisible && !reduce && model.animate && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    model.panelVisible && !reduce && model.animate && !model.powerSaving
   }
 
   var banner: some View {
@@ -324,21 +326,19 @@ struct Panel: View {
   }
   @ViewBuilder var focus: some View {
     if let timer = room?.timer {
-      TimelineView(.periodic(from: .now, by: 1)) { ctx in
-        VStack(spacing: 7) {
-          HStack {
-            Text(timer.text(ctx.date)).font(.title3.monospacedDigit().bold())
-            Text(timer.kind == "focus" ? "专注" : "休息").foregroundStyle(.secondary)
-            Spacer()
-            Button(timer.paused > 0 ? "继续" : "暂停") {
-              model.timer(timer.paused > 0 ? "resume" : "pause")
-            }
-            Button("结束") { model.timer("stop") }
+      VStack(spacing: 7) {
+        HStack {
+          Text(timer.text(model.now)).font(.title3.monospacedDigit().bold())
+          Text(timer.kind == "focus" ? "专注" : "休息").foregroundStyle(.secondary)
+          Spacer()
+          Button(timer.paused > 0 ? "继续" : "暂停") {
+            model.timer(timer.paused > 0 ? "resume" : "pause")
           }
-          ProgressView(value: max(0, 1 - timer.remaining(ctx.date) / Double(timer.minutes * 60)))
-            .tint(.orange)
-        }.padding(.horizontal, 6)
-      }
+          Button("结束") { model.timer("stop") }
+        }
+        ProgressView(value: max(0, 1 - timer.remaining(model.now) / Double(timer.minutes * 60)))
+          .tint(.orange)
+      }.padding(.horizontal, 6)
     } else {
       HStack {
         Button {

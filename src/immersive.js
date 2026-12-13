@@ -38,7 +38,8 @@ export function immersive(data, v, memories, hooks) {
     dial = find('#dial'),
     countdown = find('#leftTime'),
     clock = find('#minimal')
-  const tools = find('#filmTools')
+  const tools = find('#filmTools'),
+    curtain = find('#fade')
   let lastHold = 0,
     started = false,
     toolKey,
@@ -175,7 +176,9 @@ export function immersive(data, v, memories, hooks) {
     release('')
     finished = false
     mode = ''
-    find('#fade').style.opacity = 0
+    fade = 0
+    curtain.style.opacity = 0
+    v.setFaded(false)
     hooks.fade?.(null, 0)
     last = Date.now()
     document.body.classList.remove('immersed', 'quiet', 'noCursor')
@@ -187,8 +190,29 @@ export function immersive(data, v, memories, hooks) {
     v.present(null)
     document.activeElement?.blur()
     hooks.onExit()
+    schedule()
+  }
+  let wakeTimer
+  function schedule() {
+    clearTimeout(wakeTimer)
+    if (!mode && (!prefs.idle || document.hidden)) return
+    if (document.hidden && !['night', 'study'].includes(mode)) return
+    // Keep leases alive without redrawing the clock behind a fully opaque curtain.
+    const delay =
+      fade === 1 || (document.hidden && mode === 'study')
+        ? 14000
+        : fade > 0
+          ? 300
+          : mode && Date.now() - last < 5000
+            ? Math.min(1000, Math.max(20, last + 5000 - Date.now()))
+            : 1000
+    wakeTimer = setTimeout(refresh, delay)
   }
   function refresh() {
+    update()
+    schedule()
+  }
+  function update() {
     const now = Date.now()
     if (!mode) {
       if (!document.hidden && prefs.idle && now - last >= prefs.idle * 60000) enter(prefs.mode, true)
@@ -208,13 +232,18 @@ export function immersive(data, v, memories, hooks) {
       lastHold = now
       hooks.sustain()
     }
-    toolbar()
+    const oldFade = fade
     fade =
       mode === 'night' && prefs.fade
         ? Math.min(1, Math.max(0, (now - entered - prefs.fade * 60000) / 45000))
         : 0
-    find('#fade').style.opacity = fade
+    if (oldFade !== fade) {
+      curtain.style.opacity = fade
+      v.setFaded(fade === 1)
+    }
     hooks.fade?.(mode === 'night' ? prefs : null, fade)
+    if (document.hidden || fade === 1) return
+    toolbar()
     const idle = now - last >= 5000
     menu.querySelector('[value=night]').disabled = !!data.timer
     root.classList.toggle('inactive', idle)
@@ -252,7 +281,7 @@ export function immersive(data, v, memories, hooks) {
       lastCorner = now
       corner = v.freeCorner(clock.offsetWidth, clock.offsetHeight)
     }
-    clock.dataset.corner = corner
+    if (clock.dataset.corner !== corner) clock.dataset.corner = corner
     clock.style.transform = prefs.shift
       ? 'translate(' +
         Math.round(Math.sin(now / 89000) * 7) +
@@ -263,9 +292,13 @@ export function immersive(data, v, memories, hooks) {
   }
   function activity() {
     last = Date.now()
+    v.activity()
     if (mode) {
       root.classList.remove('inactive')
-      if (fade > 0) entered = Date.now()
+      if (fade > 0) {
+        entered = last
+        refresh()
+      }
       document.body.classList.remove('noCursor')
     }
   }
@@ -290,6 +323,7 @@ export function immersive(data, v, memories, hooks) {
   for (const event of ['pointermove', 'pointerdown', 'wheel', 'keydown'])
     window.addEventListener(event, activity, { capture: true, passive: true })
   document.addEventListener('visibilitychange', () => {
+    refresh()
     wakeFailed = false
     keepAwake()
   })
@@ -312,14 +346,18 @@ export function immersive(data, v, memories, hooks) {
       else enter()
     }
   })
-  setInterval(refresh, 300)
+  schedule()
   return {
+    refresh,
     enter,
     exit,
     wake: wakeBule,
     settings: () => settings(prefs),
     prefs,
-    set,
+    set(key, value) {
+      set(key, value)
+      refresh()
+    },
     get mode() {
       return mode
     }
