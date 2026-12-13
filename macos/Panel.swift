@@ -130,12 +130,14 @@ struct Panel: View {
     }.font(.system(size: 13)).padding(13).frame(width: 308)
       .background(.ultraThinMaterial)
   }
+  private var bannerMoving: Bool { model.panelVisible && !reduce && model.animate }
+  private var skyMoving: Bool { bannerMoving && !ProcessInfo.processInfo.isLowPowerModeEnabled }
+
   var banner: some View {
     let weather = room?.weather ?? "clear"
-    let moving = model.panelVisible && !reduce && model.animate
     let reading = Portrait.isReading(room?.event.action)
     return HStack(spacing: 7) {
-      TimelineView(.animation(minimumInterval: reading ? 0.05 : 0.1, paused: !moving)) { context in
+      TimelineView(.animation(minimumInterval: reading ? 0.05 : 0.1, paused: !bannerMoving)) { context in
         Image(
           nsImage: Portrait.draw(
             room, reduce || !model.animate ? 0 : context.date.timeIntervalSince1970, size: 79)
@@ -155,8 +157,7 @@ struct Panel: View {
           .saturation(weather == "fog" ? 0.34 : weather == "clear" ? 1 : 0.65)
           .overlay {
             if weather != "clear" {
-              BannerWeather(
-                weather: weather, moving: moving && !ProcessInfo.processInfo.isLowPowerModeEnabled)
+              BannerWeather(weather: weather, moving: skyMoving)
             }
           }
           .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -187,13 +188,7 @@ struct Panel: View {
           colors: [
             Color(red: 0.14, green: 0.16, blue: 0.31), Color(red: 0.26, green: 0.32, blue: 0.52),
           ], startPoint: .topLeading, endPoint: .bottomTrailing)
-        if room?.weather == "clear" || room == nil {
-          ForEach(0..<17, id: \.self) { i in
-            Circle().fill(.white.opacity(0.48)).frame(width: i % 4 == 0 ? 2 : 1).position(
-              x: CGFloat((i * 73 + 21) % 275), y: CGFloat((i * 29 + 12) % 83))
-          }
-          Image(systemName: "sparkle").font(.caption2).foregroundStyle(honey).offset(x: -65, y: -26)
-        }
+        if room?.weather == "clear" || room == nil { clearSky(night: true) }
       }
     }
   }
@@ -206,12 +201,49 @@ struct Panel: View {
       RadialGradient(
         colors: [light, horizon.opacity(0.8), horizon.opacity(0)], center: .bottomLeading,
         startRadius: 10, endRadius: 115)
-      Image(systemName: "cloud.fill").font(.system(size: 38))
-        .foregroundStyle(.white.opacity(0.22)).frame(
-          maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing
-        )
-        .offset(x: 9, y: 15)
+      if room?.weather == "clear" {
+        clearSky(night: false)
+      } else {
+        cornerCloud.offset(x: 9, y: 15)
+      }
     }
+  }
+  private var cornerCloud: some View {
+    Image(systemName: "cloud.fill").font(.system(size: 38))
+      .foregroundStyle(.white.opacity(0.22))
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+  }
+  // A single smooth rise and fall, then a long rest.
+  private func twinkle(_ time: Double, every period: Double) -> Double {
+    let phase = time.truncatingRemainder(dividingBy: period)
+    return phase < 3.2 ? (1 - cos(phase * .pi / 1.6)) / 2 : 0
+  }
+  private func clearSky(night: Bool) -> some View {
+    let moving = skyMoving
+    return TimelineView(.animation(minimumInterval: 1 / 10, paused: !moving)) { context in
+      let t = moving ? context.date.timeIntervalSinceReferenceDate : 0
+      ZStack {
+        if night {
+          ForEach(0..<17, id: \.self) { i in
+            // Stagger brief, soft peaks across the existing fixed star field.
+            let offset = Double((i * 7) % 17) * 1.9
+            let glow = moving ? twinkle(t + offset, every: 17 * 1.9) : 0
+            Circle().fill(.white.opacity(0.48 + 0.32 * glow))
+              .frame(width: i % 4 == 0 ? 2 : 1)
+              .position(x: CGFloat((i * 73 + 21) % 275), y: CGFloat((i * 29 + 12) % 83))
+          }
+          Image(systemName: "sparkle").font(.caption2).foregroundStyle(honey)
+            .brightness(0.15 * twinkle(t, every: 14)).offset(x: -65, y: -26)
+        } else {
+          // Keep both cloud banks at the edges, clear of the two lines of text.
+          cornerCloud.offset(x: -7 + 18 * sin(t * 0.084), y: 12 + 1.4 * sin(t * 0.13))
+          Image(systemName: "cloud.fill").font(.system(size: 17))
+            .foregroundStyle(.white.opacity(0.15)).scaleEffect(x: 1.48, y: 0.76)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .offset(x: -82 + 27 * sin(t * 0.047 + 1.2), y: 1.5 + sin(t * 0.09))
+        }
+      }
+    }.allowsHitTesting(false).accessibilityHidden(true)
   }
   var phrase: String {
     switch room?.event.action {
