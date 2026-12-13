@@ -15,6 +15,7 @@ import { forecast, placeFor } from './forecast.js'
 import { dateKey, mergeMemory, fromJournal, visit, occasions, summary } from '../src/memory.js'
 import {
   activityDuration,
+  arriveAction,
   chooseTarget,
   nextHabit,
   labelFor,
@@ -59,7 +60,9 @@ export function reduce(s, c, now) {
         r.position = { x: point.x, z: point.z }
       }
     }
-    const duration = action === 'idle' ? 4 + Math.random() * 6 : activityDuration(action)
+    const after = action === 'come' ? arriveAction() : undefined
+    const duration =
+      action === 'idle' ? 4 + Math.random() * 6 : activityDuration(after === 'happy' ? 'happy' : action)
     s.event = {
       action,
       at: now,
@@ -67,6 +70,7 @@ export function reduce(s, c, now) {
       auto,
       item: plan.item?.id,
       dest,
+      ...(after ? { after } : {}),
       until: r.timer?.kind === 'focus' ? null : now + Math.round((duration + travel) * 1000),
       night: bedtime(sky())
     }

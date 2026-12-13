@@ -3,6 +3,7 @@ import {
   interactions,
   studyPlace,
   activityDuration,
+  arriveAction,
   chooseTarget,
   nextHabit,
   labelFor,
@@ -304,7 +305,7 @@ export function companion(scene, data, feedback) {
     previous = action
     mood(action, feedback.shared() ? Infinity : activityDuration(action))
   }
-  function go(dest, action = 'happy', auto = false) {
+  function go(dest, action = arriveAction(), auto = false) {
     if (!auto && state === 'sleep') awake = 75
     target = dest.type ? dest : null
     landing = dist(p.position, spot) > 0.12
@@ -520,7 +521,7 @@ export function companion(scene, data, feedback) {
       const { action, auto, dest } = event
       let item = data.items.find((i) => i.id === event.item)
       if (action === 'idle') return reconcile()
-      if (dest) return go(dest, action === 'come' ? 'happy' : 'idle', auto)
+      if (dest) return go(dest, action === 'come' ? event.after || 'idle' : 'idle', auto)
       if (action === 'wake' && state === 'sleep') return arrive('wake')
       const plan = chooseTarget(data, action, item, auto)
       if (restore && plan.item) {

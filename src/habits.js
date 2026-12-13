@@ -71,7 +71,8 @@ export function activityDuration(action) {
     study: between(28, 63),
     read: between(16, 37),
     rest: between(14, 36),
-    happy: 2.7,
+    happy: 1.8,
+    come: 0.4,
     celebrate: 3.4,
     wake: 3.3,
     stretch: 3.4,
@@ -86,6 +87,7 @@ export function activityDuration(action) {
 
   return Object.hasOwn(greetings, action) ? 5.6 : (duration[action] ?? between(6, 14))
 }
+export const arriveAction = (random = Math.random) => (random() < 0.25 ? 'happy' : 'idle')
 export function chooseTarget(data, action, item, auto) {
   const types = {
     drink: ['mug'],

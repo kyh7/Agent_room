@@ -6,6 +6,7 @@ import { initial, reduce, snapshot } from '../service/engine.js'
 import { recover } from '../service/restore.js'
 import { defaults } from '../src/layout.js'
 import { visit } from '../src/memory.js'
+import { activityDuration, arriveAction } from '../src/habits.js'
 
 const now = Date.parse('2026-12-24T15:59:30Z')
 test('跨日、休眠恢复和多端过期重报只计时一次', () => {
@@ -94,4 +95,21 @@ test('恢复前归档旧文件，保留后续日历和暂停状态，拒绝损�
   writeFileSync(src, '{}')
   await assert.rejects(recover(dir, src))
   assert.deepEqual(loaded, JSON.parse(readFileSync(join(dir, 'life.json'))))
+})
+
+test('点击地板移动只小概率开心、不计入摸头连点，且开心时长不会拖长', () => {
+  assert.equal(activityDuration('happy'), 1.8)
+  assert.equal(
+    arriveAction(() => 0.1),
+    'happy'
+  )
+  assert.equal(
+    arriveAction(() => 0.5),
+    'idle'
+  )
+  const s = initial(null, now)
+  reduce(s, { op: 'act', action: 'come', dest: { x: 0.5, z: 1 } }, now)
+  assert.ok(['idle', 'happy'].includes(s.event.after))
+  assert.ok(s.event.until - now <= 2500)
+  assert.equal(s.taps, undefined)
 })
