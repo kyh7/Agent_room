@@ -10,6 +10,7 @@ import { view } from './view.js'
 import { editor, toggleHoliday } from './editor.js'
 import { init, $, heading, popup, settingsPanel, showSession, updateSession, showSky } from './ui.js'
 import { climate, newTimer, remaining, togglePause, record } from './life.js'
+import { weatherLine } from './habits.js'
 import { audio } from './audio.js'
 
 init()
@@ -29,7 +30,12 @@ try {
 let noticeTimer,
   bubbleTimer,
   panel = '',
-  saveTimer
+  saveTimer,
+  saySeed = 0
+const sayAction = (name, ms = 2000) => {
+  const line = weatherLine(name, climate(data.settings), { seed: ++saySeed })
+  if (line) say(line, false, ms)
+}
 function notify(text) {
   const el = $('#notice')
   el.textContent = text
@@ -138,7 +144,8 @@ const memories = keepsake(
   () => {
     if (panel === 'calendar') openPanel('calendar')
   },
-  canMigrate
+  canMigrate,
+  () => ({ sky: climate(data.settings), items: data.items, lights: data.settings.lights })
 )
 let deferredPanel
 const display = immersive(data, v, memories, {
@@ -179,7 +186,7 @@ function follow(first = false) {
   if (event.completed) {
     if (event.completed === 'focus') {
       dialog.classList.add('complete')
-      say('这一轮，我们做到了！', false, 3200)
+      sayAction('celebrate', 3200)
     }
     openPanel(event.completed === 'focus' ? 'complete' : 'rested')
   }
@@ -229,7 +236,7 @@ function receive(state, first) {
       showSession(t)
       if (t?.kind === 'focus') {
         if (!old?.timer && !display.mode) v.frameDesk(true)
-        say(t.paused ? '等你回来～' : '一起加油！')
+        sayAction(t.paused ? 'pause' : 'focus')
       } else if (!state.event.completed) v.frameDesk(false)
       checkTimer()
     }
@@ -337,7 +344,7 @@ function sit() {
     if (!v.bule.studyPlace) notify('书桌前放一把软垫椅，BULE 就能坐下')
     if (!display.mode) v.frameDesk(true)
     v.bule.act(t.paused ? 'pause' : 'focus')
-    say(t.paused ? '等你回来～' : '一起加油！')
+    sayAction(t.paused ? 'pause' : 'focus')
   } else
     v.bule.act(
       'rest',
@@ -362,7 +369,7 @@ function finishSession(done) {
     memories.focus(t)
     dialog.classList.add('complete')
     v.bule.act('celebrate')
-    say('这一轮，我们做到了！', false, 3200)
+    sayAction('celebrate', 3200)
   } else v.bule.act('stretch')
   if (done) openPanel(study ? 'complete' : 'rested')
 }
@@ -538,11 +545,11 @@ function action(id, key) {
     case 'read':
     case 'rest':
       v.bule.act(id)
-      if (id === 'read') say('一起读书吧！')
+      if (id === 'read') sayAction('read')
       break
     case 'call':
       v.bule.go({ x: Math.sin(data.camera.yaw) * 2.4, z: Math.cos(data.camera.yaw) * 2.4 })
-      say('来啦！')
+      sayAction('call')
       break
   }
 }

@@ -35,7 +35,7 @@ export function localMemory(directory) {
         const memory = mergeMemory(stored, request.memory)
         const arrival =
           Number.isSafeInteger(request.arrival) && request.arrival > 0
-            ? visit(memory, request.arrival)
+            ? visit(memory, request.arrival, request.context)
             : null
         if (JSON.stringify(stored) !== JSON.stringify(memory)) {
           mkdirSync(directory, { recursive: true, mode: 0o700 })

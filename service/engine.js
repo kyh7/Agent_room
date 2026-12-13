@@ -203,7 +203,7 @@ export function reduce(s, c, now) {
       break
     }
     case 'visit': {
-      const v = visit(s.memory, now)
+      const v = visit(s.memory, now, { sky: sky(), items: r.items, lights: r.settings.lights })
       if (v) {
         log('BULE 说「' + v.message + '」', now)
         if (!r.timer && s.event.action === 'idle') act(v.action)
@@ -309,7 +309,10 @@ export function snapshot(s, now, web = false) {
     festival: feast?.[2],
     occasion: feast?.[0],
     label: labelFor(event.action, sky),
-    weatherLine: weatherLine(event.action, sky),
+    weatherLine: weatherLine(event.action, sky, {
+      seed: event.id,
+      item: r.items.find((i) => i.id === event.item)?.type
+    }),
     journal: web ? r.journal : r.journal.filter((x) => dateKey(x.at) === day),
     greeting: s.greeting?.at && now - s.greeting.at < 6100 ? s.greeting : undefined,
     ...(web ? { memory, layout: { items: r.items, stowed: r.stowed }, layoutChanged: s.layoutChanged } : {})

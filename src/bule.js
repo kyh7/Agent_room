@@ -242,7 +242,8 @@ export function companion(scene, data, feedback) {
     borrowed,
     landing = false,
     nightSleep = false,
-    travel = 0
+    travel = 0,
+    lineSeed = 0
   function mood(name, delay = 6) {
     state = name
     wait = delay
@@ -252,8 +253,8 @@ export function companion(scene, data, feedback) {
     const sky = climate(data.settings)
     let label = labelFor(name, sky)
     if (name === 'sleep') nightSleep = bedtime(sky)
-    const line = weatherLine(name, sky)
-    if (line) feedback.say(line)
+    const line = weatherLine(name, sky, { seed: ++lineSeed, item: target?.type })
+    if (line && !['focus', 'pause', 'celebrate'].includes(name)) feedback.say(line)
     const studying = name === 'study' || name === 'focus'
     const place =
       target?.type === 'chair' && (studying || name === 'pause')
@@ -280,11 +281,7 @@ export function companion(scene, data, feedback) {
       !['idle', 'edit', 'come', 'walk', 'focus', 'pause'].includes(state)
     )
       feedback.log(label)
-    if (name === 'visit' && target) feedback.say('嗯，让我看看…')
     if (name === 'happy') feedback.particles()
-    if (name === 'wake') feedback.say('唔…我醒啦！')
-    if (name === 'shy') feedback.say('眼镜都要歪啦…')
-    if (name === 'sleep' || name === 'rest') feedback.say('Z z z …')
   }
   function reconcile() {
     obs = solids(data.items)

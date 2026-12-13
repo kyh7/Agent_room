@@ -130,30 +130,75 @@ export function nextHabit(sky, previous, awake, spot, items) {
   }
   return { action: 'stretch' }
 }
-export function weatherLine(name, { weather, temperature, phase, local, status }) {
-  if (!local || status) return
-  if (name === 'drink' && temperature <= 8) return '杯子好暖，你也来捂捂手？'
-  if (name === 'water' && temperature >= 30) return '小叶子也渴啦。'
-  if (name !== 'watch') return
-  return (
-    {
-      storm: '听，远处打雷了。',
-      fog: '雾把对岸藏起来了。',
-      snow: '又一片雪花！',
-      rain: '一起听会儿雨吧。',
-      cloudy: '那朵云，长得像我吗？'
-    }[weather] ||
-    (temperature <= 8
-      ? '窗边有点凉，靠近一点吧。'
-      : temperature >= 30
-        ? '天好热，记得多喝水。'
-        : {
-            dawn: '第一缕光落在书桌上了。',
-            day: '一起晒晒太阳吧。',
-            dusk: '晚霞染红了窗台。',
-            night: '今晚能数到几颗星？'
-          }[phase])
-  )
+const pick = (list, seed = 0) => list[Math.abs(seed) % list.length]
+const watchLines = {
+  storm: ['听，远处打雷了。', '雷声轰隆隆的，我们在屋里很安全。'],
+  fog: ['雾把对岸藏起来了。', '海面上起雾了，像盖了一层白纱。'],
+  snow: ['又一片雪花！', '窗台落了一层雪，好安静。', '雪花慢慢飘下来了。'],
+  rain: ['一起听会儿雨吧。', '雨声里，好像藏着一句诗。', '雨点敲在玻璃上，嘀嗒嘀嗒的。'],
+  cloudy: ['那朵云，长得像我吗？', '厚厚的云慢慢飘过去啦。'],
+  dawn: ['第一缕光落在书桌上了。', '天边泛白了，早安呀。'],
+  day: ['一起晒晒太阳吧。', '外面晴朗得像刚洗过一样。'],
+  dusk: ['晚霞染红了窗台。', '日落的颜色每天都不一样呢。'],
+  night: ['今晚能数到几颗星？', '对岸的灯火亮成一条银河了。']
+}
+const itemLines = {
+  candle: ['小火苗一晃一晃的，好温暖。', '烛光把影子拉得好长呀。'],
+  nightLamp: ['琥珀色的灯光，看着就安心。', '晚上的时候，这盏小夜灯最温柔了。'],
+  tree: ['圣诞树上的小彩灯亮晶晶的！', '树顶的星星好像歪了一点点，我看看。'],
+  gifts: ['猜猜礼物盒里藏了什么？', '蝴蝶结系得真整齐！'],
+  wreath: ['挂在墙上，节日气氛一下子就来了。'],
+  garland: ['星星彩灯闪一闪的，真好看。'],
+  memo: ['灵感板上今天有新点子吗？', '嗯，把好主意都钉在这里吧。'],
+  clock: ['滴答滴答，时间在慢慢走呢。', '不用着急，按自己的节奏来就好。'],
+  art: ['画里的月下山景，和窗外一样安静。', '每次看这幅画，心情都会静下来。'],
+  lamp: ['暖黄色的灯光照下来，特别舒服。'],
+  floorLamp: ['落地灯亮起来，屋角也暖和了。'],
+  stool: ['软乎乎的针织坐墩，看起来很好靠。']
+}
+const actionLines = {
+  drink: ['热可可刚刚好，才没有特意给你留一杯呢。', '咕嘟咕嘟，甜丝丝的。', '歇一会儿，喝口热可可吧。'],
+  water: ['小盆栽要喝饱水，快快长高呀。', '叶子绿油油的，看起来很精神！', '哗啦啦，今天也有好好照顾它们。'],
+  spin: ['转一圈，猜猜下次要去哪里？', '世界好大呀，先从维港出发吧。', '呼呼转起来了，别转晕啦！'],
+  wake: ['唔…我醒啦！', '唔……我可没睡过头哦。', '伸个懒腰，睡得好香呀。'],
+  shy: ['眼镜都要歪啦…', '别一直点我啦，会害羞的…', '呜，蝴蝶结都要散开啦…'],
+  sleep: ['Z z z …', '书签夹好了，再睡五分钟……', '呼呼……晚安呀……'],
+  rest: ['Z z z …', '靠一会儿再接着看书……', '歇一小会儿就好……'],
+  stretch: ['呼——伸个大大的懒腰！', '松松筋骨，精神回来啦。'],
+  yawn: ['哈啊——有点困了呢。', '唔，眼皮在打架了…'],
+  read: ['这一页，留给你一起读。', '一起读书吧！', '书里这一段写得真好。'],
+  study: ['我先安安静静看一会儿书。', '书桌前光线正好，一起学吧。'],
+  focus: ['一起加油！', '你写你的，我翻书轻一点。', '安静陪你走完这一轮！'],
+  pause: ['等你回来～', '回来时，接着这一页就好。', '书签先帮你夹好啦。'],
+  celebrate: ['这一轮，我们做到了！', '太棒啦！快站起来活动活动吧！', '辛苦啦，为认真的你鼓掌！'],
+  call: ['来啦！', '这就飞过来！', '叫我呀？我来咯～']
+}
+export function weatherLine(
+  name,
+  { weather, temperature, phase, local, status } = {},
+  { seed = 0, item } = {}
+) {
+  const realTemp = local && !status && Number.isFinite(temperature)
+  if (name === 'drink' && realTemp && temperature <= 8)
+    return pick(['杯子好暖，你也来捂捂手？', '冷天喝一口热可可，整朵云都暖起来了。'], seed)
+  if (name === 'water' && realTemp && temperature >= 30)
+    return pick(['小叶子也渴啦，多浇一点水。', '天气好热，给花草降降温。'], seed)
+  if (name === 'watch') {
+    if (watchLines[weather]) return pick(watchLines[weather], seed)
+    if (realTemp && temperature <= 8)
+      return pick(['窗边有点凉，靠近一点吧。', '外面起风降温了，还好屋里暖暖的。'], seed)
+    if (realTemp && temperature >= 30)
+      return pick(['天好热，记得多喝水。', '太阳好晒，我们在屋里纳凉吧。'], seed)
+    return watchLines[phase] ? pick(watchLines[phase], seed) : undefined
+  }
+  if (name === 'visit')
+    return item
+      ? pick(
+          itemLines[item] || ['嗯，让我看看…', '摆在这里，看着真顺眼。', '小屋越来越有你的味道啦。'],
+          seed
+        )
+      : undefined
+  return actionLines[name] ? pick(actionLines[name], seed) : undefined
 }
 
 export function labelFor(name, { weather, temperature, phase, local }) {

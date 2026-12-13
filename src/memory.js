@@ -70,22 +70,159 @@ const greetings = [
   '要不要先坐一会儿，听听小屋的声音？',
   '有你在，发呆也很开心。'
 ]
-export function visit(memory, at) {
+const weatherGreetings = {
+  rain: [
+    '下雨啦，进来躲躲雨，一起听玻璃上的雨声吧。',
+    '雨天最适合窝在小屋里，翻开书就不想出门了。',
+    '外面的雨淅淅沥沥的，还好屋里一直暖烘烘的。'
+  ],
+  storm: ['外面在打雷呢，别怕，我在窗边陪着你。', '雷雨天躲进小屋最安心了，先喝口热的压压惊？'],
+  snow: [
+    '窗外在飘雪呢，我刚数完落到窗台的雪花。',
+    '下雪天小屋显得特别暖，快来靠窗看看雪吧。',
+    '飘雪啦！我把最软的靠垫挪到暖灯下面了。'
+  ],
+  fog: ['今天雾好大，对岸的高楼都被藏起来了。', '雾蒙蒙的天色，正好适合把节奏放慢一点。'],
+  cloudy: ['今天天上有好多云，猜猜哪一朵长得像我？', '阴天的光线柔柔的，不刺眼，最适合安静看书了。'],
+  clear: ['今天天气真清透，连窗外的海面都看得清清楚楚。', '晴朗的日子里，感觉什么事情都能慢慢做好。']
+}
+const phaseGreetings = {
+  late: [
+    '这么晚还没睡呀，我留了盏小灯陪你一会儿。',
+    '夜深了，忙完这一小段就早点去休息吧。',
+    '深夜的小屋特别安静，只剩挂钟在轻轻走。'
+  ],
+  dawn: [
+    '早安！第一缕晨光刚落到书桌上，你就来了。',
+    '早上好呀，我才刚把窗帘拉开，今天也一起吧。',
+    '清晨的空气清清凉凉的，来杯热可可醒醒神？'
+  ],
+  day: ['白天光线真好，书页被晒得暖洋洋的。', '午后有点懒洋洋的，要不要一起读几页书？'],
+  dusk: [
+    '傍晚的晚霞把窗台染红了，快来看一眼吧。',
+    '天色慢慢暗下来了，今天辛苦你啦。',
+    '黄昏的维港最好看，我专门等你一起看呢。'
+  ],
+  night: [
+    '晚上好呀，小屋的暖灯亮着，终于等到你啦。',
+    '维港的灯火都亮起来了，今晚想做点什么？',
+    '夜晚最适合慢下来，把今天的事轻轻收个尾。'
+  ]
+}
+const seasonGreetings = [
+  ['冬天的小屋亮着暖灯，一进来就不觉得冷了。', '冬日里最幸福的事，就是窝在书桌前听屋里的声音。'],
+  ['春天的风软软的，屋里的小盆栽好像又长高了一点。', '春天来啦，连窗外的云都飘得轻快起来。'],
+  ['夏天的白天好长，我们可以慢慢把想做的事做完。', '夏风吹过海面的时候，屋里安安静静的真舒服。'],
+  ['秋天的天色好温柔，靠窗坐一会儿就不想动了。', '有点秋意啦，热可可喝起来比平时更香呢。']
+]
+const pickFresh = (pool, seed, recent) => {
+  const fresh = pool.filter((line) => !recent.has(line))
+  const list = fresh.length ? fresh : pool
+  return list[Math.abs(seed) % list.length]
+}
+function roomGreetings(items, lights, phase) {
+  if (!Array.isArray(items) || !items.length) return []
+  const has = (type) => items.some((i) => i?.type === type)
+  const plants = items.filter((i) => ['plant', 'fern', 'flowers'].includes(i?.type)).length
+  const lines = []
+  if (has('candle')) lines.push('小蜡烛摇摇晃晃的，把整个屋子照得好温柔。')
+  if (has('nightLamp')) lines.push('床边的琥珀夜灯亮着，看着就让人特别安心。')
+  if (has('stool')) lines.push('针织坐墩软乎乎的，我刚才偷偷靠了一会儿。')
+  if (plants >= 5) lines.push('屋里多了好多绿植，快变成我们的小花园啦！')
+  else if (plants) lines.push('刚看过屋里的小植物，它们都精神着呢。')
+  if (has('tree')) lines.push('圣诞树上的小彩灯一闪一闪的，怎么看都看不够。')
+  if (has('globe')) lines.push('我刚刚拨了一下地球仪，下次想去哪里看看呢？')
+  if (has('memo')) lines.push('墙上的灵感板还留着位置，今天有什么新点子吗？')
+  if (has('mug')) lines.push('热可可还冒着热气，才没有特意给你留一杯呢。')
+  if (lights === false && phase === 'night') lines.push('没开大灯的月光小屋，安安静静的也很好看。')
+  return lines
+}
+export function visit(memory, at, context = {}) {
   const day = dateKey(at)
   if (memory.visits[day]) return null
   const days = Object.keys(memory.visits).sort()
   const count = days.length + 1
   const events = occasions(day, days[0], count)
   const previous = memory.visits[days.at(-1)]
+  const recent = new Set(days.slice(-7).map((d) => memory.visits[d].message))
+  const seed = Math.floor(Date.parse(day) / 86400000) * 31 + count
   const yesterday = dateKey(at - 86400000)
   const studyMinutes = summary(memory).byDay[yesterday]
-  let message = greetings[(count - 2 + greetings.length) % greetings.length]
+  const gapDays = previous ? Math.round((Date.parse(day) - Date.parse(days.at(-1))) / 86400000) : 0
+  let streak = 1
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (Math.round((Date.parse(day) - Date.parse(days[i])) / 86400000) === streak) streak++
+    else break
+  }
+  const sky = context?.sky
+  const hour = Number.isFinite(sky?.hour) ? sky.hour : hkDate(at).getUTCHours()
+  const phase =
+    sky?.phase ?? (hour < 6 || hour >= 19.5 ? 'night' : hour < 9 ? 'dawn' : hour < 17 ? 'day' : 'dusk')
+  const month = Number(day.slice(5, 7))
+  const season = seasonGreetings[Math.floor((month % 12) / 3)]
+  let message
   if (!previous) message = '你来啦！从今天起，我来记下我们见面的日子。'
-  else if (Date.parse(day) - Date.parse(days.at(-1)) >= 3 * 86400000)
-    message = '好久不见，给你留的那盏灯还亮着。'
-  else if (studyMinutes && count % 2 === 0)
-    message = '昨天我们一起专注了 ' + studyMinutes + ' 分钟，今天也按自己的节奏来吧。'
-  if (message === previous?.message) message = greetings[count % greetings.length]
+  else if (gapDays >= 7)
+    message = pickFresh(
+      [
+        '好久不见！你不在的这些天，我每天都有替你擦擦书桌。',
+        '离开了好一阵子，窗边的位置我一直帮你留着呢。',
+        '终于等到你回来啦，热可可再温一温就刚好。'
+      ],
+      seed,
+      recent
+    )
+  else if (gapDays >= 3)
+    message = pickFresh(
+      [
+        '好久不见，给你留的那盏灯还亮着。',
+        '隔了几天没见，书签还停在你上次翻到的那一页。',
+        '回来啦，这几天窗外变了不少，慢慢看吧。'
+      ],
+      seed,
+      recent
+    )
+  else if (studyMinutes && (count % 2 === 0 || studyMinutes >= 60))
+    message = pickFresh(
+      studyMinutes >= 90
+        ? [
+            '昨天一起专注了 ' + studyMinutes + ' 分钟，真厉害，今天记得多歇一歇。',
+            '昨天学了整整 ' + studyMinutes + ' 分钟，今天别把自己绷太紧哦。'
+          ]
+        : studyMinutes >= 45
+          ? [
+              '昨天我们一起专注了 ' + studyMinutes + ' 分钟，今天也按自己的节奏来吧。',
+              '昨天专注了 ' + studyMinutes + ' 分钟呢，今天想接着读哪一段？'
+            ]
+          : [
+              '昨天我们一起专注了 ' + studyMinutes + ' 分钟，一点点攒起来也很棒。',
+              '昨天一起学了 ' + studyMinutes + ' 分钟，今天也慢慢来吧。'
+            ],
+      seed,
+      recent
+    )
+  else {
+    const pool = [
+      ...(weatherGreetings[sky?.weather] ?? []),
+      ...(sky?.local && !sky.status && sky.temperature <= 8
+        ? ['今天外面好冷呀，快进来捧杯热可可捂捂手。', '降温啦，我在屋里多留了一点暖光等你。']
+        : []),
+      ...(sky?.local && !sky.status && sky.temperature >= 30
+        ? ['外面好热呀，快进小屋歇一会儿，记得多喝水。', '暑气这么重，先在沙发边乘会儿凉再忙吧。']
+        : []),
+      ...roomGreetings(context?.items, context?.lights, phase),
+      ...(hour < 5 || hour >= 23 ? phaseGreetings.late : (phaseGreetings[phase] ?? [])),
+      ...season,
+      ...(streak >= 3
+        ? [
+            '这已经是连续第 ' + streak + ' 天见面啦，书桌一直为你留着。',
+            '连续 ' + streak + ' 天都来小屋了，有你陪着真好。'
+          ]
+        : [])
+    ]
+    const fresh = pool.filter((line) => !recent.has(line))
+    message = pickFresh(fresh.length ? fresh : greetings, seed, recent)
+  }
   const entry = {
     at,
     message: events[0]?.[1] ?? message,

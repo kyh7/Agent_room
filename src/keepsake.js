@@ -9,7 +9,7 @@ function cached() {
   }
 }
 
-export function keepsake(journal, onArrival, onUpdate, writable = true) {
+export function keepsake(journal, onArrival, onUpdate, writable = true, context) {
   let memory = mergeMemory(cached(), fromJournal(journal))
   let status = '正在读取本地记录…'
   let queue = Promise.resolve()
@@ -32,7 +32,7 @@ export function keepsake(journal, onArrival, onUpdate, writable = true) {
       ['localhost', '127.0.0.1'].includes(location.hostname)
     ) {
       try {
-        const body = JSON.stringify({ arrival, memory })
+        const body = JSON.stringify({ arrival, memory, context: arrival ? context?.() : undefined })
         const res = await fetch('./__bule-memory', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Bule-Room': '1' },
@@ -51,7 +51,7 @@ export function keepsake(journal, onArrival, onUpdate, writable = true) {
         /* The static build can still keep a browser-only calendar. */
       }
     }
-    if (!disk && arrival) greeting = visit(memory, arrival)
+    if (!disk && arrival) greeting = visit(memory, arrival, context?.())
     const browser = persist()
     status = disk
       ? '已保存到本机文件'

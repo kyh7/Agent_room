@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dateKey, emptyMemory, visit, summary, mergeMemory, festivals, fromJournal } from '../src/memory.js'
+import { weatherLine } from '../src/habits.js'
 const at = (day) => Date.parse(day + 'T04:00:00Z')
 test('香港午夜换日，同一天只问候一次，缺席日不计数', () => {
   const m = emptyMemory()
@@ -58,4 +59,24 @@ test('多年记录不会被 300 条足迹上限截断，恢复后仍然可去重
   assert.equal(summary(copy).minutes, 410 * 25)
   assert.equal(summary(copy).first, '2025-01-01')
   assert.equal(visit(copy, at('2025-01-01')), null)
+})
+
+test('条件化语料按天气、家具、断签与季节变化，且连续 7 天问候不重复', () => {
+  const m = emptyMemory()
+  const items = [{ type: 'candle' }, { type: 'nightLamp' }, { type: 'memo' }]
+  const seen = new Set()
+  for (let i = 0; i < 8; i++) {
+    const entry = visit(m, at('2026-04-01') + i * 86400000, {
+      sky: { weather: i % 2 ? 'rain' : 'clear', phase: 'dusk', hour: 18 },
+      items,
+      lights: true
+    })
+    if (i > 0) assert.ok(!seen.has(entry.message), '重复问候: ' + entry.message)
+    seen.add(entry.message)
+  }
+  const back = visit(m, at('2026-04-20'), { sky: { weather: 'clear', phase: 'day', hour: 12 }, items })
+  assert.match(back.message, /好久不见|离开|回来/)
+  assert.match(weatherLine('visit', { weather: 'clear' }, { item: 'candle' }), /烛光|火苗/)
+  assert.match(weatherLine('drink', { weather: 'clear', local: true, temperature: 4 }), /捂捂手|暖起来/)
+  assert.equal(weatherLine('idle', { weather: 'clear' }), undefined)
 })
