@@ -6,6 +6,7 @@ final class Model: ObservableObject {
   @Published var page = "main"
   @Published var error = ""
   @Published var connected = false
+  @Published var panelVisible = false
   @Published var screenSeconds = 0
   @Published var usageSaveFailed = false
   @Published var login = SMAppService.mainApp.status == .enabled
@@ -130,8 +131,11 @@ struct Panel: View {
       .background(.ultraThinMaterial)
   }
   var banner: some View {
-    HStack(spacing: 7) {
-      TimelineView(.animation(minimumInterval: 0.1, paused: reduce || !model.animate)) { context in
+    let weather = room?.weather ?? "clear"
+    let moving = model.panelVisible && !reduce && model.animate
+    let reading = Portrait.isReading(room?.event.action)
+    return HStack(spacing: 7) {
+      TimelineView(.animation(minimumInterval: reading ? 0.05 : 0.1, paused: !moving)) { context in
         Image(
           nsImage: Portrait.draw(
             room, reduce || !model.animate ? 0 : context.date.timeIntervalSince1970, size: 79)
@@ -147,18 +151,67 @@ struct Panel: View {
       Spacer(minLength: 0)
     }.padding(.horizontal, 8).frame(height: 86).foregroundStyle(.white)
       .background {
-        ZStack {
-          LinearGradient(
-            colors: [
-              Color(red: 0.14, green: 0.16, blue: 0.31), Color(red: 0.26, green: 0.32, blue: 0.52),
-            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+        bannerSky
+          .saturation(weather == "fog" ? 0.34 : weather == "clear" ? 1 : 0.65)
+          .overlay {
+            if weather != "clear" {
+              BannerWeather(
+                weather: weather, moving: moving && !ProcessInfo.processInfo.isLowPowerModeEnabled)
+            }
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 14))
+      }
+  }
+  // The service sends the room's zero-padded HH:mm, including a manually locked time.
+  // Keep the same phase boundaries as climate() in src/life.js.
+  @ViewBuilder private var bannerSky: some View {
+    switch room?.clock ?? "" {
+    case "06:00"..<"09:00":
+      daylightSky(
+        light: Color(red: 1, green: 0.83, blue: 0.64),
+        sky: Color(red: 0.39, green: 0.41, blue: 0.61),
+        horizon: Color(red: 0.98, green: 0.67, blue: 0.59))
+    case "09:00"..<"17:00":
+      daylightSky(
+        light: Color(red: 0.72, green: 0.91, blue: 1),
+        sky: Color(red: 0.12, green: 0.40, blue: 0.62),
+        horizon: Color(red: 0.44, green: 0.79, blue: 0.97))
+    case "17:00"..<"19:30":
+      daylightSky(
+        light: Color(red: 1, green: 0.64, blue: 0.42),
+        sky: Color(red: 0.46, green: 0.28, blue: 0.48),
+        horizon: Color(red: 0.87, green: 0.43, blue: 0.52))
+    default:
+      ZStack {
+        LinearGradient(
+          colors: [
+            Color(red: 0.14, green: 0.16, blue: 0.31), Color(red: 0.26, green: 0.32, blue: 0.52),
+          ], startPoint: .topLeading, endPoint: .bottomTrailing)
+        if room?.weather == "clear" || room == nil {
           ForEach(0..<17, id: \.self) { i in
             Circle().fill(.white.opacity(0.48)).frame(width: i % 4 == 0 ? 2 : 1).position(
               x: CGFloat((i * 73 + 21) % 275), y: CGFloat((i * 29 + 12) % 83))
           }
           Image(systemName: "sparkle").font(.caption2).foregroundStyle(honey).offset(x: -65, y: -26)
-        }.clipShape(RoundedRectangle(cornerRadius: 14))
+        }
       }
+    }
+  }
+  private func daylightSky(light: Color, sky: Color, horizon: Color) -> some View {
+    ZStack {
+      // Keep the sky deeper behind the white and gold text.
+      LinearGradient(
+        colors: [horizon, sky], startPoint: UnitPoint(x: 0.5, y: -0.45),
+        endPoint: UnitPoint(x: 0.56, y: 0.6))
+      RadialGradient(
+        colors: [light, horizon.opacity(0.8), horizon.opacity(0)], center: .bottomLeading,
+        startRadius: 10, endRadius: 115)
+      Image(systemName: "cloud.fill").font(.system(size: 38))
+        .foregroundStyle(.white.opacity(0.22)).frame(
+          maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing
+        )
+        .offset(x: 9, y: 15)
+    }
   }
   var phrase: String {
     switch room?.event.action {

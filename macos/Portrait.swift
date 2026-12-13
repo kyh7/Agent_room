@@ -2,6 +2,18 @@ import AppKit
 
 // A 24 × 20 pt optical grid. Cut-outs in the cloud remain transparent in template mode.
 enum Portrait {
+  static func isReading(_ action: String?) -> Bool {
+    action == "read" || action == "study" || action == "focus"
+  }
+
+  // The status item and panel share a clock. Allow one slow timer tick of lead-in.
+  private static func readingTime(_ state: Room?, _ t: Double) -> Double {
+    max(0, t - (state?.event.at ?? 0) / 1000).truncatingRemainder(dividingBy: 8)
+  }
+  static func turnWindow(_ state: Room?, _ t: Double) -> Bool {
+    (1.3...4.1).contains(readingTime(state, t))
+  }
+
   static func draw(_ state: Room?, _ t: Double, size: CGFloat = 24, override: String? = nil)
     -> NSImage
   {
@@ -14,6 +26,11 @@ enum Portrait {
     case "sleep", "rest": prop = "sleep"
     default: prop = override ?? state?.festival ?? state?.weather ?? "clear"
     }
+    let reading = isReading(action)
+    let pageTime = reading ? readingTime(state, t) : 0
+    let progress = min(1, max(0, (pageTime - 2.4) / 1.55))
+    let turn = progress * progress * (3 - 2 * progress)
+    let lift = sin(.pi * turn)
     let night = prop == "sleep"
     let joy = ["happy", "celebrate", "shy"].contains(prop)
     let cycle = t.truncatingRemainder(dividingBy: 12)
@@ -119,12 +136,15 @@ enum Portrait {
       }
       paint(ink, cut: true)
       let blink = cycle > 1.08 && cycle < 1.28
-      let y = prop == "book" ? 8.4 : 9
+      let y = prop == "book" ? 8.12 : 9
+      let gaze = reading ? 0.28 * cos((pageTime - 2.4) * .pi / 2) : 0
       for x in [9.0, 14.0] {
         if night || blink || joy {
           line([x - 1, y, x, y + (joy ? -0.72 : 0.55), x + 1, y], small ? 1.12 : 0.66)
         } else {
-          oval(x, y, small ? 1.13 : 0.97, 1.6)
+          oval(
+            x + gaze, y + (reading ? 0.36 - 0.23 * lift : 0), small ? 1.13 : 0.97,
+            reading ? 1.35 : 1.6)
         }
       }
       let adjust = cycle > 1.4 && cycle < 2 ? 0.5 * sin((cycle - 1.4) * 5.236) : 0
@@ -132,21 +152,87 @@ enum Portrait {
       line([16.4, y + 1.6 - adjust, 17.6, y + 3.5, 19, y + 4], small ? 0.87 : 0.4)
       oval(19, y + 4, 0.48, 0.48)
       if prop == "book" {
-        let shape = [
-          6.6, 13.1, 9.3, 13.1, 12, 14.2, 14.7, 13.1, 17.4, 13.1, 17.4, 17.7, 14.7, 17.7, 12, 18.7,
-          9.3, 17.7, 6.6, 17.7, 6.6, 13.1,
-        ]
-        paint(ink, cut: true)
-        line(shape, 2.5)
-        paint(cream)
-        line(shape, 0)
-        paint(ink, cut: true)
-        line([12, 14, 12, 18.6], 0.86)
-        let page = t.truncatingRemainder(dividingBy: 6)
-        if page > 0.12 && page < 1.45 {
-          let edge = 12 + 4 * cos((page - 0.12) * 2.36)
-          line([edge, 12.4, 12, 14, 12, 18, edge, 16.6, edge, 12.4], 0.8)
+        c.saveGState()
+        c.translateBy(x: 12, y: 15.7 + 0.10 * lift)
+        c.rotate(by: -0.028 * sin(2 * .pi * turn))
+        c.translateBy(x: -12, y: -15.7)
+        let binding = NSColor(srgbRed: 0.10, green: 0.16, blue: 0.26, alpha: 1)
+        let cover = NSColor(srgbRed: 0.12, green: 0.44, blue: 0.45, alpha: 1)
+        func fill(_ path: CGPath, _ color: NSColor, outline: Double) {
+          paint(binding, cut: true)
+          c.addPath(path)
+          c.setLineWidth(outline)
+          c.strokePath()
+          paint(color)
+          c.addPath(path)
+          c.fillPath()
         }
+        // The sheet is on the reader's side. Its free edge travels from our
+        // left to right and foreshortens as it curls over the spine.
+        if lift > 0.001 {
+          let angle = .pi * turn
+          let x = 12 - 5.2 * cos(angle)
+          let top = 12.98 - (1.85 - 0.65 * max(0, -cos(angle))) * lift
+          let leaf = CGMutablePath()
+          leaf.move(to: CGPoint(x: 12, y: 14.12))
+          leaf.addCurve(
+            to: CGPoint(x: x, y: top),
+            control1: CGPoint(x: 12 - 1.9 * cos(angle), y: 12.72 - lift),
+            control2: CGPoint(x: x - 1.45 * lift, y: top - 0.45 * lift))
+          leaf.addQuadCurve(
+            to: CGPoint(x: x + 0.82 * lift, y: 14.56),
+            control: CGPoint(x: x + 1.12 * lift, y: top + 1.1))
+          leaf.closeSubpath()
+          fill(leaf, cream, outline: small ? 1.15 : 0.46)
+        }
+        // From outside we see only a narrow, curved page block above the covers.
+        for side in [-1.0, 1.0] {
+          c.saveGState()
+          c.translateBy(x: 12, y: 0)
+          c.scaleBy(x: side, y: 1)
+          let pages = CGMutablePath()
+          pages.move(to: CGPoint(x: 0, y: 14.03))
+          pages.addQuadCurve(to: CGPoint(x: 5.24, y: 12.94), control: CGPoint(x: 2.24, y: 12.26))
+          pages.addLine(to: CGPoint(x: 5.48, y: 14.25))
+          pages.addLine(to: CGPoint(x: 0, y: 15.36))
+          pages.closeSubpath()
+          if !small { fill(pages, cream, outline: 0.55) }
+
+          let board = CGMutablePath()
+          let top = small ? 12.97 : 13.63
+          board.move(to: CGPoint(x: 0, y: top + 1.05))
+          board.addLine(to: CGPoint(x: 5.49, y: top))
+          board.addQuadCurve(
+            to: CGPoint(x: 5.96, y: top + 0.4), control: CGPoint(x: 5.96, y: top - 0.08))
+          board.addLine(to: CGPoint(x: 5.96, y: 17.32))
+          board.addQuadCurve(to: CGPoint(x: 5.56, y: 17.74), control: CGPoint(x: 5.96, y: 17.68))
+          board.addLine(to: CGPoint(x: 0, y: 18.92))
+          board.closeSubpath()
+          fill(
+            board, side > 0 ? cover : cover.blended(withFraction: 0.22, of: binding) ?? cover,
+            outline: small ? 1.85 : 0.85)
+          if !small {
+            paint(gold.withAlphaComponent(0.84))
+            line([1.02, 15.06, 5.42, 14.2], 0.15)
+            line([1.02, 18.17, 5.42, 17.28], 0.15)
+            if side > 0 { star(3.16, 16.13, 0.98) }
+            // Both paws wrap around the outside edges of the binding.
+            paint(binding)
+            oval(5.98, 16.13, 1.16, 1.19)
+            paint()
+            oval(6.02, 16.06, 0.85, 0.87)
+          }
+          c.restoreGState()
+        }
+        paint(binding, cut: true)
+        line([12, small ? 13.8 : 14.68, 12, 18.84], small ? 0.98 : 1.12)
+        if !small {
+          paint(gold)
+          for y in [15.42, 18.08] { line([11.68, y, 12.32, y], 0.21) }
+          paint(coral)
+          line([8.35, 17.46, 8.35, 19.44, 8.84, 19, 9.33, 19.44, 9.33, 17.26], 0)
+        }
+        c.restoreGState()
       } else {
         line([8.6, 13.5, 15.4, 16.6, 15.4, 13.5, 8.6, 16.6], 0)
         oval(12, 15, 0.86, 0.86)

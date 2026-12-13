@@ -99,8 +99,14 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     RunLoop.main.add(next, forMode: .common)
     usageTimer = next
   }
-  func popoverDidShow(_ notification: Notification) { scheduleUsage() }
-  func popoverDidClose(_ notification: Notification) { scheduleUsage() }
+  func popoverDidShow(_ notification: Notification) {
+    model.panelVisible = true
+    scheduleUsage()
+  }
+  func popoverDidClose(_ notification: Notification) {
+    model.panelVisible = false
+    scheduleUsage()
+  }
   func applicationWillTerminate(_ notification: Notification) { sampleUsage(flush: true) }
   @objc private func lockChanged(_ notification: Notification) {
     let locked = notification.name.rawValue == "com.apple.screenIsLocked"
@@ -196,11 +202,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let t = moving ? now.timeIntervalSince1970 : 0
     let state = model.room
     let action = state?.event.action ?? ""
-    let short =
-      action == "celebrate" || t.truncatingRemainder(dividingBy: 12) < 2
-      || (["study", "focus", "read"].contains(action) && t.truncatingRemainder(dividingBy: 6) < 1.5)
+    let short = action == "celebrate" || t.truncatingRemainder(dividingBy: 12) < 2
+    let turning = Portrait.isReading(action) && Portrait.turnWindow(state, t)
     let drift = ["sleep", "rest", "drink", "happy"].contains(action) || state?.weather == "snow"
-    let period = short ? 0.083 : drift ? 0.3 : 1.0
+    let period = turning ? 0.05 : short ? 0.083 : drift ? 0.3 : 1.0
     let key = String(Int(t / period))
     if reset || lastIcon != key {
       b.image = Portrait.draw(state, t)
