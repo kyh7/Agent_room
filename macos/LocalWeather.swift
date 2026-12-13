@@ -30,8 +30,45 @@ enum OpenMeteo {
   }
 }
 
-// All requests are opt-in. The service already wakes at minute boundaries, so use
-// its snapshots and wake notifications instead of running a second polling loop.
+// One location request per session or long system sleep. The continuous clock
+// includes sleep and is unaffected by manual time or time zone changes.
+struct WeatherSchedule {
+  typealias Instant = ContinuousClock.Instant
+  enum Action: Equatable { case locate, forecast }
+  private(set) var needsLocation = true
+  private var due: Instant?
+  private var asleepSince: Instant?
+
+  mutating func sleep(at now: Instant = .now) {
+    if asleepSince == nil { asleepSince = now }
+  }
+
+  mutating func wake(at now: Instant = .now) {
+    guard let start = asleepSince else { return }
+    asleepSince = nil
+    if start.duration(to: now) >= .seconds(3600) { needsLocation = true }
+  }
+
+  func next(hasPoint: Bool, at now: Instant = .now) -> Action? {
+    guard asleepSince == nil else { return nil }
+    if needsLocation { return .locate }
+    if let due, now < due { return nil }
+    return hasPoint ? .forecast : nil
+  }
+
+  mutating func locationRequested() {
+    needsLocation = false
+    due = nil
+  }
+
+  mutating func fetched(success: Bool, at now: Instant = .now) {
+    due = now.advanced(by: .seconds(success ? 1800 : 300))
+  }
+
+  mutating func refreshForecast() { due = nil }
+}
+
+// Reuse the service's snapshots instead of running a second polling loop.
 @MainActor final class LocalWeather: NSObject, @preconcurrency CLLocationManagerDelegate {
   private let channel: Channel
   private var manager: CLLocationManager?
@@ -39,7 +76,8 @@ enum OpenMeteo {
   private var point: CLLocation?
   private var city: String?
   private var zone: String?
-  private var due = Date.distantPast
+  private var schedule = WeatherSchedule()
+  private var connected = false
   private var locating = false
   private var denied = false
   private var requested = false
@@ -48,6 +86,7 @@ enum OpenMeteo {
   init(channel: Channel) { self.channel = channel }
 
   func sync(_ enabled: Bool) {
+    connected = true
     guard enabled else {
       if manager != nil {
         cancel()
@@ -67,9 +106,11 @@ enum OpenMeteo {
       manager = source
       source.delegate = self
       channel.send(["op": "forecast", "issue": "loading"])
-      due = .distantPast
+      schedule = WeatherSchedule()
     }
-    guard let manager else { return }
+    guard let manager, !denied, !locating, task == nil,
+      let action = schedule.next(hasPoint: point != nil)
+    else { return }
     switch manager.authorizationStatus {
     case .notDetermined:
       if !requested {
@@ -80,8 +121,11 @@ enum OpenMeteo {
     case .restricted, .denied:
       reject()
     default:
-      if denied { return }
-      guard !locating, task == nil, due <= Date() || due.timeIntervalSinceNow > 1800 else { return }
+      if action == .forecast {
+        if let point { fetch(point, resolvePlace: false) }
+        return
+      }
+      schedule.locationRequested()
       locating = true
       deadline = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
         Task { @MainActor in self?.failed() }
@@ -90,11 +134,20 @@ enum OpenMeteo {
     }
   }
 
-  func invalidate() {
-    guard manager != nil else { return }
-    cancel()
-    zone = nil
-    due = .distantPast
+  func disconnected() {
+    connected = false
+    schedule.refreshForecast()
+  }
+
+  func systemSleep() {
+    schedule.sleep()
+    task?.cancel()
+    task = nil
+  }
+
+  func systemWake() {
+    schedule.wake()
+    if locating && schedule.needsLocation { cancel() }
   }
 
   private func cancel() {
@@ -118,19 +171,19 @@ enum OpenMeteo {
   private func failed() {
     guard locating else { return }
     cancel()
-    due = Date().addingTimeInterval(300)
     channel.send(["op": "forecast", "issue": "location"])
   }
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     guard manager === self.manager else { return }
-    if denied && manager.authorizationStatus != .denied
-      && manager.authorizationStatus != .restricted
-    {
-      denied = false
-      due = .distantPast
+    if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+      return reject()
     }
-    sync(true)
+    if denied {
+      denied = false
+      schedule = WeatherSchedule()
+    }
+    if connected { sync(true) }
   }
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -161,9 +214,14 @@ enum OpenMeteo {
       zone = nil
       channel.send(["op": "forecast", "issue": "loading", "moved": true])
     }
-    guard let point else { return }
+    guard let point, connected, schedule.next(hasPoint: true) == .forecast else { return }
+    fetch(point, resolvePlace: city == nil || zone == nil)
+  }
+
+  private func fetch(_ point: CLLocation, resolvePlace: Bool) {
     task = Task {
-      if city == nil || zone == nil {
+      guard !Task.isCancelled else { return }
+      if resolvePlace {
         let place = try? await CLGeocoder().reverseGeocodeLocation(point).first
         guard !Task.isCancelled else { return }
         city = place?.locality ?? place?.subAdministrativeArea ?? place?.administrativeArea
@@ -178,8 +236,9 @@ enum OpenMeteo {
         packet["issue"] = "network"
       }
       guard !Task.isCancelled else { return }
-      due = Date().addingTimeInterval(packet["data"] == nil ? 300 : 1800)
       task = nil
+      guard connected else { return }
+      schedule.fetched(success: packet["data"] != nil)
       channel.send(packet)
     }
   }

@@ -43,20 +43,18 @@ func png(_ image: NSImage, _ path: String) {
       NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
       NSWorkspace.sessionDidBecomeActiveNotification,
     ] {
-      center.addObserver(self, selector: #selector(wake), name: name, object: nil)
+      center.addObserver(self, selector: #selector(wake(_:)), name: name, object: nil)
     }
     for name in [
       NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
       NSWorkspace.sessionDidResignActiveNotification,
     ] {
-      center.addObserver(self, selector: #selector(sleepScreen), name: name, object: nil)
+      center.addObserver(self, selector: #selector(sleepScreen(_:)), name: name, object: nil)
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(clockChanged), name: NSNotification.Name.NSSystemClockDidChange,
       object: nil
     )
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
     let distributed = DistributedNotificationCenter.default()
     for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
       distributed.addObserver(
@@ -119,19 +117,17 @@ func png(_ image: NSImage, _ path: String) {
     screenLocked = locked
     scheduleUsage()
   }
-  @objc func sleepScreen() {
+  @objc func sleepScreen(_ notification: Notification) {
+    if notification.name == NSWorkspace.willSleepNotification { localWeather.systemSleep() }
     sampleUsage(flush: true)
     suspended = true
     scheduleUsage()
     timer?.invalidate()
   }
-  @objc func wake() {
+  @objc func wake(_ notification: Notification) {
+    if notification.name == NSWorkspace.didWakeNotification { localWeather.systemWake() }
     suspended = false
     scheduleUsage()
-    clockChanged()
-  }
-  @objc private func zoneChanged() {
-    localWeather.invalidate()
     clockChanged()
   }
   @objc private func clockChanged() {
@@ -154,7 +150,7 @@ func png(_ image: NSImage, _ path: String) {
   }
   func receive(_ data: Data?) {
     guard let data else {
-      localWeather.sync(false)
+      localWeather.disconnected()
       model.connected = false
       model.error = "暂时连不上小屋，正在重试。请检查项目路径和存档。"
       return
