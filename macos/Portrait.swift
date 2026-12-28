@@ -84,11 +84,15 @@ enum Portrait {
   // AppKit can request the same template several times for different status bar replicas.
   // Render each scale once, without retaining a vector drawing closure per replica.
   static func template(_ pose: Pose) -> NSImage {
-    let vector = draw(pose, size: 24)
+    template(draw(pose, size: 24))
+  }
+
+  static func template(_ vector: NSImage) -> NSImage {
     let image = NSImage(size: vector.size)
     for scale in [1, 2] {
       guard let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 24 * scale, pixelsHigh: 20 * scale,
+        bitmapDataPlanes: nil, pixelsWide: Int(vector.size.width) * scale,
+        pixelsHigh: Int(vector.size.height) * scale,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
         let context = NSGraphicsContext(bitmapImageRep: rep)

@@ -1,3 +1,4 @@
+import { mergeMemory } from './memory.js'
 import { storageKey } from './layout.js'
 
 const memoryKey = 'bule.memory.v1',
@@ -24,7 +25,7 @@ const request = (msg, signal) =>
   })
 const settings = ({ settings: { weather, fixedMinute, auto } }) => ({ weather, fixedMinute, auto })
 const layout = ({ items, stowed, version }) => ({ items, stowed, version })
-export function connection(data, apply, offline) {
+export function connection(data, apply, offline, localMemory) {
   let live = false,
     stream,
     queue = Promise.resolve(),
@@ -87,6 +88,7 @@ export function connection(data, apply, offline) {
       try {
         memory = JSON.parse(localStorage.getItem(memoryKey))
       } catch {}
+      memory = mergeMemory(memory, localMemory())
       const { offlineAt, timerAt, layoutAt, baseTimer: original } = changes
       const join = await request(
         { op: 'join', room: data, memory, legacy, offlineAt, timerAt, layoutAt, baseTimer: original },

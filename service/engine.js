@@ -7,7 +7,7 @@ import {
   togglePause,
   record,
   skies,
-  logLimit,
+  journalHistory,
   clockText
 } from '../src/life.js'
 import { reportFor, setReport } from '../src/daylight.js'
@@ -41,7 +41,7 @@ const allowed = Object.keys(moods).filter(
 )
 export function reduce(s, c, now) {
   const r = s.room
-  const log = (text, at = now) => record(r, text, at)
+  const log = (text, at = now, auto = false) => record(r, text, at, auto)
   const sky = () => climate(r.settings, now)
   function act(name, { auto = false, item, dest } = {}) {
     const plan = chooseTarget(
@@ -76,12 +76,12 @@ export function reduce(s, c, now) {
     }
     if (action !== 'idle') s.previous = action
     if (action === 'study') s.event.note = now + 10000 + Math.floor(Math.random() * 12000)
-    if (action === 'walk') log('在小屋里散步')
+    if (action === 'walk') log('在小屋里散步', now, auto)
     else if (
       !Object.hasOwn(greetings, action) &&
       !['idle', 'come', 'focus', 'pause', 'celebrate'].includes(action)
     )
-      log(labelFor(action, sky()))
+      log(labelFor(action, sky()), now, auto)
   }
   function seat() {
     const t = r.timer
@@ -128,7 +128,7 @@ export function reduce(s, c, now) {
         act(action, { auto: true, dest })
       }
     } else if (e.note && e.note <= now) {
-      log('在书桌前写笔记')
+      log('在书桌前写笔记', now, true)
       e.note = now + 28000 + Math.floor(Math.random() * 24000)
     }
   }
@@ -163,17 +163,8 @@ export function reduce(s, c, now) {
   switch (c.op) {
     case 'join': {
       const old = restore(JSON.stringify(c.room ?? null))
-      s.memory = mergeMemory(c.memory, fromJournal(old.journal), s.memory)
-      const seen = new Set()
-      r.journal = [...r.journal, ...old.journal]
-        .sort((a, b) => b.at - a.at)
-        .filter((x) => {
-          const k = x.at + '|' + x.text
-          if (seen.has(k)) return false
-          seen.add(k)
-          return true
-        })
-        .slice(0, logLimit)
+      s.memory = mergeMemory(fromJournal(c.room?.journal), c.memory, s.memory)
+      r.journal = journalHistory([...r.journal, ...old.journal])
       if (c.room && ((c.legacy && !s.settingsChanged) || c.offlineAt > (s.settingsChanged || 0))) {
         settings(old.settings)
         s.settingsChanged = now
@@ -283,12 +274,11 @@ export function reduce(s, c, now) {
   }
   advance()
 }
-export function snapshot(s, now, web = false) {
+export function snapshot(s, now, web = false, includeJournal = true, stats = summary(s.memory)) {
   const { room: r, event, memory, rev } = s
   const sky = climate(r.settings, now)
   const { minute, weather, phase, weights, degrees, sunlight, status, city, zone } = sky
   const day = dateKey(now),
-    stats = summary(memory),
     entry = memory.visits[day]
   const feast = occasions(day, stats.first, entry ? stats.count : 0)[0]
   const { fixedMinute, auto } = r.settings
@@ -317,7 +307,7 @@ export function snapshot(s, now, web = false) {
       seed: event.id,
       item: r.items.find((i) => i.id === event.item)?.type
     }),
-    journal: web ? r.journal : r.journal.filter((x) => dateKey(x.at) === day),
+    journal: !includeJournal ? [] : web ? r.journal : r.journal.filter((x) => dateKey(x.at) === day),
     greeting: s.greeting?.at && now - s.greeting.at < 6100 ? s.greeting : undefined,
     ...(web ? { memory, layout: { items: r.items, stowed: r.stowed }, layoutChanged: s.layoutChanged } : {})
   }

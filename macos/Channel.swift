@@ -21,6 +21,7 @@ struct Activity: Decodable {
 struct Entry: Decodable {
   let at: Double
   let text: String
+  let count: Int?
 }
 struct Greeting: Decodable { let message: String }
 struct Settings: Decodable {
@@ -59,6 +60,14 @@ final class Channel {
   private var child: Process?
   private var input = Data()
   private var attempts = 0
+  private var journalVisible = false
+  func showJournal(_ visible: Bool) {
+    queue.async {
+      guard self.journalVisible != visible else { return }
+      self.journalVisible = visible
+      self.send(["op": "journal", "visible": visible])
+    }
+  }
   var received: ((Data?) -> Void)?
   func start() { queue.async { self.connect() } }
   private func connect() {
@@ -112,7 +121,7 @@ final class Channel {
       self?.read(chunk, from: source)
     }
     send([
-      "op": "subscribe", "root": Config.resources.appendingPathComponent("web").path,
+      "op": "subscribe", "compact": !journalVisible, "root": Config.resources.appendingPathComponent("web").path,
       "port": Config.port,
     ])
   }

@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
-import { readFileSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { readFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { endpoint } from './service/web.js'
 import { resolve, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { localMemory } from './local-memory.js'
 
 export function companion(directory = resolve('.bule')) {
@@ -25,9 +26,13 @@ export function companion(directory = resolve('.bule')) {
   }
 }
 function legacyTest() {
-  const dir = resolve('test-results/.bule')
-  mkdirSync(dir, { recursive: true })
-  return localMemory(mkdtempSync(join(dir, 'test-')))
+  const dir = mkdtempSync(join(tmpdir(), 'bule-test-'))
+  return {
+    ...localMemory(dir),
+    closeBundle() {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
 }
 export default defineConfig(({ mode }) => ({
   base: './',

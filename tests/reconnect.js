@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { resolve } from 'node:path'
-import { mkdtempSync, readFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { dial } from '../service/web.js'
 import { companion } from '../vite.config.js'
@@ -65,12 +65,15 @@ try {
   client.destroy()
   console.log('Vite, two pages, duplicate pauses, single owner and browser registration passed')
   process.kill(pid, 'SIGTERM')
+  // Simulate the old service PID being reused by a live, unrelated process.
+  writeFileSync(dir + '/owner', String(process.pid))
   await a.waitForFunction(() => !app.sync.live, null, { timeout: 4000 })
   await a.locator('[data-action=weather]').click()
   await a.locator('[data-key=clear]').click()
   await a.keyboard.press('Escape')
   await a.waitForFunction(() => app.sync.live, null, { timeout: 15000 })
   assert.notEqual(owner(), pid)
+  assert.notEqual(owner(), process.pid)
   assert.equal(await a.evaluate(() => app.data.settings.weather), 'clear')
   const latest = JSON.parse(readFileSync(dir + '/life.json'))
   assert.equal(latest.room.settings.weather, 'clear')

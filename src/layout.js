@@ -1,4 +1,4 @@
-import { skies, logLimit, validTimer } from './life.js'
+import { skies, journalHistory, validTimer } from './life.js'
 // Coordinates are in room units. Positive Z is the open edge opposite the window.
 export const W = 12.4,
   D = 9.6,
@@ -312,16 +312,7 @@ export function restore(s) {
     )
       out.settings.fixedMinute = -1
     if (validTimer(data.timer)) out.timer = data.timer
-    if (Array.isArray(data.journal))
-      out.journal = data.journal
-        .filter(
-          (entry) =>
-            Number.isSafeInteger(entry?.at) &&
-            entry.at > 0 &&
-            entry.at < 8640000000000000 - 28800000 &&
-            typeof entry.text === 'string'
-        )
-        .slice(0, logLimit)
+    if (Array.isArray(data.journal)) out.journal = journalHistory(data.journal)
     if (!data.version) expand(out)
     return out
   } catch {

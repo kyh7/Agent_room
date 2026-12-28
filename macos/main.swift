@@ -17,12 +17,14 @@ func png(_ image: NSImage, _ path: String) {
     file: URL(fileURLWithPath: Config.directory).appendingPathComponent("screen-time.json"))
   private var usageTimer: Timer?
   private var nearIdleLimit = false
+  private var unattended = false
+  private var animationClock = MenuAvatar.AnimationClock()
   private var screenLocked = false
   private var sleeping = false, displayAsleep = false, inactive = false
   private var suspended: Bool { sleeping || displayAsleep || inactive || screenLocked }
   private var reduceMotion = false
-  private var lastIcon: Portrait.Pose?
-  private var images = [Portrait.Pose: NSImage]()
+  private var lastIcon: MenuAvatar.Frame?
+  private var images = [MenuAvatar.Frame: NSImage]()
   private var lastTitle = "", lastLabel = ""
   private var testStep = 0
   private let paired = Config.test && CommandLine.arguments.contains("--paired")
@@ -86,6 +88,7 @@ func png(_ image: NSImage, _ path: String) {
       active
       ? CGEventSource.secondsSinceLastEventType(
         .combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!) : 0
+    unattended = idle >= 60
     nearIdleLimit = idle >= ScreenUsage.idleLimit - 35
     do {
       try usage.sample(
@@ -121,6 +124,7 @@ func png(_ image: NSImage, _ path: String) {
   func popoverDidClose(_ notification: Notification) {
     model.panelVisible = false
     panel.contentViewController = nil
+    if model.page == "journal" { model.page = "main" }
     scheduleUsage()
     paint()
   }
@@ -142,6 +146,7 @@ func png(_ image: NSImage, _ path: String) {
     sampleUsage(flush: true)
     switch notification.name {
     case NSWorkspace.willSleepNotification:
+      model.channel.send(["op": "flush"])
       sleeping = true
       localWeather.systemSleep()
     case NSWorkspace.screensDidSleepNotification: displayAsleep = true
@@ -246,12 +251,14 @@ func png(_ image: NSImage, _ path: String) {
     let now = Date()
     let moving = model.animate && !model.powerSaving && !reduceMotion
     let state = model.room
-    let (pose, change) = Portrait.status(
-      state, at: now.timeIntervalSince1970, moving: moving, compact: !model.panelVisible)
+    let iconTime = animationClock.time(for: model.avatar, now: now.timeIntervalSince1970,
+      rest: model.panelVisible ? 0 : unattended ? 7 : 2.8)
+    let (pose, change) = model.avatar.status(
+      state, at: iconTime, moving: moving, compact: !model.panelVisible)
     if lastIcon != pose {
       if images[pose] == nil {
         if images.count >= 128 { images.removeAll(keepingCapacity: true) }
-        images[pose] = Portrait.template(pose)
+        images[pose] = pose.template()
       }
       b.image = images[pose]
       lastIcon = pose
@@ -267,7 +274,9 @@ func png(_ image: NSImage, _ path: String) {
       title = (session.paused > 0 ? " Ⅱ " : " ") + session.text(now)
       let left = session.remaining(now)
       if session.paused == 0 && left > 0 {
-        delay = min(delay, left - ceil(left) + 1)
+        let tick = left - ceil(left) + 1
+        // Merge near-coincident callbacks, never present a countdown second early.
+        delay = abs(delay - tick) < 0.012 ? max(delay, tick) : min(delay, tick)
       }
     }
     if title != lastTitle {
@@ -322,10 +331,52 @@ func png(_ image: NSImage, _ path: String) {
     try! rep.representation(using: .png, properties: [:])!.write(
       to: URL(fileURLWithPath: Config.root + "/test-results/native-\(name).png"))
   }
+  private func verifyAvatars(_ room: Room) {
+    for avatar in MenuAvatar.allCases where avatar != .bule {
+      let (still, delay) = avatar.status(room, at: 1, moving: false)
+      precondition(delay.isInfinite && still == avatar.status(nil, at: 3, moving: false).0)
+      var frames = Set<MenuAvatar.Frame>()
+      var time = 0.0
+      while time < 5 {
+        let (frame, next) = avatar.status(room, at: time, moving: true)
+        precondition(frame == avatar.status(nil, at: time, moving: true, compact: true).0)
+        precondition(next > 0 && next.isFinite)
+        if frames.insert(frame).inserted {
+          let icon = frame.template()
+          precondition(icon.isTemplate && icon.representations.count == 2)
+          precondition(icon.size == NSSize(width: avatar == .runner ? 34 : 24, height: 20))
+        }
+        time += next + 0.001
+      }
+      precondition(frames.count > 1 && frames.contains(still))
+      // Check the actual status item clock, including the extra hold between loops.
+      var clock = MenuAvatar.AnimationClock()
+      var t = 0.0
+      var sequence = [MenuAvatar.Frame]()
+      var durations = [Double]()
+      for _ in 0..<(frames.count * 2) {
+        let phase = clock.time(for: avatar, now: t, rest: 7)
+        let (frame, delay) = avatar.status(room, at: phase, moving: true)
+        precondition(delay > 0 && delay.isFinite)
+        sequence.append(frame)
+        durations.append(delay)
+        t += delay + 0.001
+      }
+      precondition(Set(sequence) == frames)
+      for index in 0..<frames.count {
+        precondition(sequence[index] == sequence[index + frames.count])
+        if index > 0 {
+          precondition(abs(durations[index] - durations[index + frames.count]) < 0.002)
+        }
+      }
+    }
+  }
   private func verify(_ room: Room) {
     switch testStep {
     case 0:
       testStep = 1
+      verifyAvatars(room)
+      model.avatar = .bule
       for safari in [true, false] {
         var error: NSDictionary?
         let script = NSAppleScript(source: Browser.source(safari, port: Config.port))
@@ -361,6 +412,7 @@ func png(_ image: NSImage, _ path: String) {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
         self.capturePanel("panel")
         self.model.page = "prefs"
+        self.model.avatar = .hachi
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
           self.capturePanel("preferences")
           self.model.page = "play"
@@ -378,18 +430,26 @@ func png(_ image: NSImage, _ path: String) {
       model.timer("start")
     case 3 where room.timer != nil:
       testStep = 4
+      model.avatar = .runner
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        precondition(self.status.button?.image?.size.width == 34)
         precondition(self.lastTitle.contains(":"))
         self.model.timer("pause")
       }
     case 4 where (room.timer?.paused ?? 0) > 0:
       testStep = 5
+      model.avatar = .usagi
+      precondition(status.button?.image?.size.width == 24 && lastTitle.contains("Ⅱ"))
       model.timer("resume")
     case 5 where room.timer?.paused == 0:
       testStep = 6
+      model.avatar = .kitten
+      precondition(lastTitle.contains(":") && !lastTitle.contains("Ⅱ"))
       model.timer("stop")
     case 6 where room.timer == nil:
       testStep = 7
+      model.avatar = .bule
+      precondition(lastTitle.isEmpty)
       home()
     default: break
     }

@@ -49,7 +49,7 @@ import {
   Camera,
   Leaf
 } from 'lucide'
-import { climate, phases, skies, clockText, hkDate, logLimit } from './life.js'
+import { climate, phases, skies, clockText, hkDate, logLimit, memoryLogLimit } from './life.js'
 import { catalog } from './layout.js'
 
 export const $ = (s) => document.querySelector(s)
@@ -166,7 +166,7 @@ function journalPanel(entries) {
   let prev = ''
   return (
     heading('BULE 的足迹') +
-    `<p>香港时间 · 本机最近 ${logLimit} 条活动</p>
+    `<p>香港时间 · 最近 ${logLimit} 条日常与 ${memoryLogLimit} 条问候和专注成果</p>
     <div class="journal">${
       entries
         .map((entry) => {
@@ -175,7 +175,7 @@ function journalPanel(entries) {
           const title = prev === date ? '' : '<h3>' + date + '</h3>'
           prev = date
           const span = document.createElement('span')
-          span.textContent = entry.text
+          span.textContent = entry.text + (entry.count > 1 ? ' × ' + entry.count : '')
           return title + '<div><time>' + iso.slice(11, 19) + '</time>' + span.outerHTML + '</div>'
         })
         .join('') || '<p>还没有足迹，试试点一下 BULE 吧。</p>'

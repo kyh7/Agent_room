@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, renam
 import { join, resolve } from 'node:path'
 import { restore } from '../src/layout.js'
 import { validTimer } from '../src/life.js'
-import { mergeMemory } from '../src/memory.js'
+import { migrate } from './persistence.js'
 import { address } from './web.js'
 import { moods } from '../src/habits.js'
 import { createServer } from 'node:net'
@@ -39,7 +39,7 @@ export async function recover(dir, backup) {
     try {
       present = JSON.parse(readFileSync(join(dir, 'memories.json'), 'utf8'))
     } catch {}
-    s.memory = mergeMemory(present, s.memory)
+    migrate(s, present)
     if (
       s.room.timer &&
       (s.memory.sessions[s.room.timer.end] || (!s.room.timer.paused && s.room.timer.end < Date.now()))

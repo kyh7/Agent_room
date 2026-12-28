@@ -45,6 +45,17 @@ function clean(root, accept, recursive = false) {
   total += bytes
 }
 const build = 'macos/.build'
+const modules = (name) => /\.(pcm|swiftmodule|timestamp)$/.test(name)
+clean('test-results/side-run/modules', modules, true)
+clean(build + '/modules', modules, true)
+// Report previous, non-identical builds for review. Never delete rollback copies automatically.
+if (directory(build)) {
+  for (const entry of readdirSync(build)) {
+    if (!/^(?:build|reconnect)\.[a-zA-Z0-9]+$/.test(entry)) continue
+    const path = build + '/' + entry + (entry.startsWith('build.') ? '/previous.app' : '/previous-bundle')
+    if (directory(path)) console.warn('保留旧版本，请确认是否需要回滚', path)
+  }
+}
 if (!stale) {
   const copy = build + '/BULE.app'
   if (directory(copy) && directory('BULE.app')) {
@@ -57,7 +68,6 @@ if (!stale) {
       console.warn('保留未确认完全相同的构建副本', copy)
     }
   }
-  clean(build + '/modules', (name) => /\.(pcm|swiftmodule|timestamp)$/.test(name), true)
   clean(build + '/BULE.iconset', (name) => /^icon_\d+x\d+(@2x)?\.png$/.test(name))
   clean(build, (name) => /^(artwork|BULE\.icns|test-usage|test-weather|check\.log)$/.test(name))
   clean(
@@ -93,6 +103,7 @@ const scenes = new Set(
 clean(
   'test-results',
   (name) =>
+    /^menu-(idle|auto)(-(bule|runner|kitten|usagi|hachi))?-\d{8}-\d{6}-\d+\.csv$/.test(name) ||
     /^(e2e|sync)-local\.log$/.test(name) ||
     /^native-(?:(clear|sky)-\d+(-b)?|weather-b?#\d+-(rain|snow|clear|fog|storm))\.png$/.test(name) ||
     (name.endsWith('.png') && shots.has(name.slice(0, -4)))

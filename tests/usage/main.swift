@@ -1,6 +1,7 @@
 import Foundation
 
-let folder = URL(fileURLWithPath: "test-results/.bule/usage-" + UUID().uuidString)
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bule-usage-" + UUID().uuidString)
+defer { try? FileManager.default.removeItem(at: folder) }
 let file = folder.appendingPathComponent("screen-time.json")
 let noon = ISO8601DateFormatter().date(from: "2026-12-13T04:00:00Z")!
 var usage = ScreenUsage(file: file, now: noon)

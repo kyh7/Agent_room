@@ -21,9 +21,12 @@ const canvas = $('#room'),
   snooze = $('#snooze')
 const canMigrate = backup()
 let stored = true,
-  data
+  data,
+  legacyJournal
 try {
-  data = restore(localStorage.getItem(storageKey))
+  const raw = localStorage.getItem(storageKey)
+  data = restore(raw)
+  legacyJournal = JSON.parse(raw)?.journal
 } catch {
   data = defaults()
   stored = false
@@ -57,15 +60,26 @@ let applying = false,
   rendered,
   lastGreeting,
   arrivedDay
-const sync = connection(data, receive, () => {
-  current = null
-  arrivedDay = ''
-  if (data.timer) sit()
-  else v.bule.reconcile()
-  notify('正在使用浏览器存档，稍后自动重连')
-})
+const sync = connection(
+  data,
+  receive,
+  () => {
+    current = null
+    arrivedDay = ''
+    if (data.timer) sit()
+    else v.bule.reconcile()
+    notify('正在使用浏览器存档，稍后自动重连')
+  },
+  () => memories.memory
+)
 const command = sync.command
+let routineSave
+function saveRoutine() {
+  routineSave ??= setTimeout(save, 300000)
+}
 function save() {
+  clearTimeout(routineSave)
+  routineSave = undefined
   if (!applying) sync.changed()
   if (!canMigrate) return
   clearTimeout(saveTimer)
@@ -92,10 +106,11 @@ const sound = audio(data, () => {
   refreshSoundPanel()
 })
 window.buleAudio = sound.local
-function log(text, at) {
+function log(text, at, auto = false) {
   if (sync.live) return
-  record(data, text, at)
-  save()
+  record(data, text, at, auto)
+  if (auto) saveRoutine()
+  else save()
 }
 const v = view(data, {
   log,
@@ -112,6 +127,7 @@ const v = view(data, {
     sound.update()
   },
   save,
+  saveRoutine,
   status(name) {
     $('#mood').textContent = name
   },
@@ -138,7 +154,7 @@ const e = editor(data, v, save, notify)
 let selectedDay = dateKey(),
   pendingGreeting
 const memories = keepsake(
-  data.journal,
+  legacyJournal ?? data.journal,
   (entry) => {
     pendingGreeting = entry
     greet()
@@ -149,6 +165,7 @@ const memories = keepsake(
   canMigrate,
   () => ({ sky: climate(data.settings), items: data.items, lights: data.settings.lights })
 )
+legacyJournal = undefined
 let deferredPanel
 const display = immersive(data, v, memories, {
   ready: () => !v.editing && !panel && !booting && !drag,
@@ -200,10 +217,9 @@ function receive(state, first) {
     const old = current
     current = state
     const changed = first || state.rev !== old?.rev
-    if (changed) {
-      data.journal = state.journal
-      memories.accept(state.memory)
-    }
+    const calendarChanged = first || state.memoryRev == null || state.memoryRev !== old?.memoryRev
+    if (changed) data.journal = state.journal
+    if (changed && calendarChanged) memories.accept(state.memory)
     const layoutChanged = state.layoutChanged !== old?.layoutChanged
     if (
       layoutChanged &&
@@ -255,8 +271,16 @@ function receive(state, first) {
       lastGreeting = state.greeting.at
       pendingGreeting = state.greeting
     }
-    if (['calendar', 'journal', 'weather'].includes(panel)) openPanel(panel)
-    if (changed) save()
+    if (
+      panel === 'weather' ||
+      (panel === 'journal' && changed) ||
+      (panel === 'calendar' && (calendarChanged || old?.day !== state.day))
+    )
+      openPanel(panel)
+    if (changed) {
+      if (state.pending && !calendarChanged) saveRoutine()
+      else save()
+    }
     if (display.mode) display.refresh()
     if (first) {
       arrivedDay = ''

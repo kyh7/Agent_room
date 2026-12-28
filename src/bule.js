@@ -229,6 +229,7 @@ export function companion(scene, data, feedback) {
     spot = { ...data.position },
     state = '',
     after,
+    autoArrival = false,
     wait,
     elapsed = 0,
     nextBlink = 2.4,
@@ -245,7 +246,7 @@ export function companion(scene, data, feedback) {
     nightSleep = false,
     travel = 0,
     lineSeed = 0
-  function mood(name, delay = 6) {
+  function mood(name, delay = 6, auto = false) {
     state = name
     wait = delay
     elapsed = 0
@@ -281,7 +282,7 @@ export function companion(scene, data, feedback) {
       !Object.hasOwn(greetings, state) &&
       !['idle', 'edit', 'come', 'walk', 'focus', 'pause'].includes(state)
     )
-      feedback.log(label)
+      feedback.log(label, undefined, auto)
     if (name === 'happy') feedback.particles()
   }
   function reconcile() {
@@ -295,7 +296,7 @@ export function companion(scene, data, feedback) {
     mood(edit ? 'edit' : 'idle')
     Object.assign(data.position, spot)
   }
-  function arrive(action) {
+  function arrive(action, auto = false) {
     if (action === 'study' || action === 'focus') {
       rig.book.userData.nextNote = between(10, 22)
       rig.book.userData.noteUntil = 0
@@ -303,7 +304,7 @@ export function companion(scene, data, feedback) {
     if (action === 'rest' && data.timer?.kind === 'break')
       return mood('rest', data.settings.auto ? between(12, 25) : Infinity)
     previous = action
-    mood(action, feedback.shared() ? Infinity : activityDuration(action))
+    mood(action, feedback.shared() ? Infinity : activityDuration(action), auto)
   }
   function go(dest, action = arriveAction(), auto = false) {
     if (!auto && state === 'sleep') awake = 75
@@ -311,9 +312,10 @@ export function companion(scene, data, feedback) {
     landing = dist(p.position, spot) > 0.12
     path = navigate(spot, dest, obs)
     if (!path.length) {
-      arrive(action)
+      arrive(action, auto)
       return
     }
+    autoArrival = auto
     after = action
     mood(auto ? 'walk' : 'come')
     if (!auto) feedback.marker(path.at(-1))
@@ -329,19 +331,20 @@ export function companion(scene, data, feedback) {
     }
     if (action === 'wake' && !auto) awake = 75
     // Stay on the pillow briefly while the covers settle, before floating down.
-    if (action === 'wake' && state === 'sleep' && target?.type === 'bed') return arrive(action)
-    if (['pause', 'focus'].includes(action) && ['pause', 'focus'].includes(state)) return arrive(action)
+    if (action === 'wake' && state === 'sleep' && target?.type === 'bed') return arrive(action, auto)
+    if (['pause', 'focus'].includes(action) && ['pause', 'focus'].includes(state))
+      return arrive(action, auto)
     ;({ action, item } = chooseTarget(data, action, item, auto))
     if (item) return go(item, action, auto)
     target = null
     path = []
-    arrive(action)
+    arrive(action, auto)
   }
   function wander() {
     const { action, dest } = nextHabit(climate(data.settings), previous, awake > 0, spot, data.items)
     if (!dest) return act(action, null, true)
     previous = 'walk'
-    feedback.log('在小屋里散步')
+    feedback.log('在小屋里散步', undefined, true)
     go(dest, 'idle', true)
   }
   function tick(dt, time, camera) {
@@ -376,8 +379,8 @@ export function companion(scene, data, feedback) {
       if (d <= v + 0.0001) path.shift()
       Object.assign(data.position, spot)
       if (!path.length) {
-        arrive(after)
-        feedback.arrive()
+        arrive(after, autoArrival)
+        feedback.arrive(autoArrival)
       }
     } else if (!feedback.shared() && !edit && wait <= 0 && !feedback.hold?.(state)) {
       if (state === 'sleep') act('wake', null, true)
@@ -389,7 +392,7 @@ export function companion(scene, data, feedback) {
     if ((state === 'focus' || state === 'study') && elapsed >= rig.book.userData.nextNote) {
       rig.book.userData.noteUntil = elapsed + between(5, 10)
       rig.book.userData.nextNote = elapsed + between(28, 52)
-      if (state === 'study') feedback.log('在书桌前写笔记')
+      if (state === 'study') feedback.log('在书桌前写笔记', undefined, true)
     }
     const sleeping = state === 'sleep' || state === 'rest',
       rising = state === 'wake' && target?.type === 'bed' && elapsed < 0.4,
@@ -534,7 +537,7 @@ export function companion(scene, data, feedback) {
       if (action === 'happy' || action === 'shy') {
         target = null
         path = []
-        return arrive(action)
+        return arrive(action, auto)
       }
       act(plan.action, plan.item, auto)
     },

@@ -96,9 +96,10 @@ export function view(data, feedback) {
       marker.visible = true
       marker.position.set(pos.x, 0.057, pos.z)
     },
-    arrive() {
+    arrive(auto) {
       marker.visible = false
-      feedback.save()
+      if (auto) feedback.saveRoutine()
+      else feedback.save()
     }
   })
   const lightRig = lighting(scene, room, renderer, objects, bule, data, camera)

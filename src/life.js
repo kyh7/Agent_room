@@ -146,8 +146,64 @@ export function validTimer(t) {
     !!t.end !== !!t.paused
   )
 }
-export const logLimit = 300
-export function record(data, text, at = Date.now()) {
-  data.journal.unshift({ at, text })
-  data.journal.length = Math.min(data.journal.length, logLimit)
+export const logLimit = 100
+export const memoryLogLimit = 200
+// Only the display history rolls over. The calendar stores every visit and completed session.
+const important = (text) => text.startsWith('BULE 说「') || /^完成专注 · [0-9]+ 分钟$/.test(text)
+export function journalHistory(entries) {
+  const seen = new Set()
+  let routine = 0,
+    special = 0
+  return entries
+    .filter(
+      (e) =>
+        Number.isSafeInteger(e?.at) &&
+        e.at > 0 &&
+        e.at < 8640000000000000 - 28800000 &&
+        typeof e.text === 'string'
+    )
+    .map(({ at, text, auto, count, since }) => {
+      // Browser storage can contain unrelated or malformed fields.
+      if (auto !== true || important(text)) return { at, text }
+      const group =
+        Number.isSafeInteger(since) &&
+        since > 0 &&
+        since <= at &&
+        at - since < 300000 &&
+        Number.isSafeInteger(count) &&
+        count > 1 &&
+        count <= 300000
+      return { at, text, auto, ...(group ? { since, count } : {}) }
+    })
+    .sort((a, b) => b.at - a.at)
+    .filter((e) => {
+      const start = e.since ?? e.at
+      const key = start + '|' + e.text
+      if (seen.has(key)) return false
+      seen.add(key)
+      return important(e.text) ? ++special <= memoryLogLimit : ++routine <= logLimit
+    })
+}
+export function record(data, text, at = Date.now(), auto = false) {
+  const entry = { at, text }
+  if (auto) {
+    entry.auto = true
+    const prior = data.journal.find((e) => e.auto && e.text === text)
+    if (
+      prior &&
+      at >= prior.at &&
+      at - (prior.since ?? prior.at) < 300000 &&
+      Math.floor((at + 28800000) / 86400000) === Math.floor((prior.at + 28800000) / 86400000)
+    ) {
+      entry.since = prior.since ?? prior.at
+      entry.count = (prior.count || 1) + 1
+      data.journal.splice(data.journal.indexOf(prior), 1)
+    }
+  }
+  data.journal.unshift(entry)
+  // Inserting one entry can only overflow its own category.
+  const special = important(text)
+  let left = special ? memoryLogLimit : logLimit
+  const excess = data.journal.findIndex((e) => important(e.text) === special && --left < 0)
+  if (excess >= 0) data.journal.splice(excess, 1)
 }

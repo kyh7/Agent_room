@@ -3,7 +3,11 @@ import SwiftUI
 
 final class Model: ObservableObject {
   @Published var room: Room?
-  @Published var page = "main"
+  @Published var page = "main" {
+    didSet {
+      if page == "journal" || oldValue == "journal" { channel.showJournal(page == "journal") }
+    }
+  }
   @Published var error = ""
   @Published var connected = false
   @Published var panelVisible = false
@@ -13,6 +17,12 @@ final class Model: ObservableObject {
   @Published var usageSaveFailed = false
   @Published var login = false
   @Published var minutes = 25
+  @Published var avatar = MenuAvatar(rawValue: UserDefaults.standard.string(forKey: "menuAvatar") ?? "") ?? .bule {
+    didSet {
+      if !Config.test { UserDefaults.standard.set(avatar.rawValue, forKey: "menuAvatar") }
+      refresh?()
+    }
+  }
   @Published var animate = !UserDefaults.standard.bool(forKey: "still") {
     didSet {
       UserDefaults.standard.set(!animate, forKey: "still")
@@ -377,7 +387,7 @@ struct Panel: View {
           HStack(alignment: .top) {
             Text(Self.formatter.string(from: Date(timeIntervalSince1970: e.at / 1000)))
               .monospacedDigit().foregroundStyle(.secondary)
-            Text(e.text).fixedSize(horizontal: false, vertical: true)
+            Text(e.text + ((e.count ?? 1) > 1 ? " × \(e.count ?? 1)" : "")).fixedSize(horizontal: false, vertical: true)
           }
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -395,11 +405,54 @@ struct Panel: View {
       .padding(.horizontal, 9)
       .frame(height: 37)
   }
+  private static let avatarPreviews = MenuAvatar.allCases.map {
+    ($0, $0.status(nil, at: 0, moving: false).0.template())
+  }
+
+  private var avatarPicker: some View {
+    VStack(spacing: 9) {
+      HStack {
+        Text("菜单栏形象").fontWeight(.medium)
+        Spacer()
+        Text("仅更换图标").font(.caption).foregroundStyle(.secondary)
+      }.padding(.horizontal, 9)
+      HStack(spacing: 5) {
+        ForEach(Self.avatarPreviews, id: \.0) { avatar, image in
+          let selected = avatar == model.avatar
+          Button {
+            model.avatar = avatar
+          } label: {
+            VStack(spacing: 5) {
+              Image(nsImage: image).renderingMode(.template)
+              Text(avatar.name).font(.caption).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity).frame(height: 55)
+            .background(
+              RoundedRectangle(cornerRadius: 9)
+                .fill(selected ? Color.accentColor.opacity(0.19) : Color.primary.opacity(0.06))
+            )
+            .overlay {
+              if selected {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 1.5)
+              }
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(avatar.name)
+          .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+      }.padding(.horizontal, 4)
+    }.padding(.vertical, 6)
+  }
+
   var preferences: some View {
     VStack(spacing: 0) {
+      avatarPicker
+      preferenceSwitch("sparkles", "菜单栏动画", isOn: $model.animate)
+      Divider().padding(.vertical, 7)
       preferenceSwitch(
         "power.circle", "登录时自动启动", isOn: Binding(get: { model.login }, set: model.setLogin))
-      preferenceSwitch("sparkles", "菜单栏动画", isOn: $model.animate)
       preferenceSwitch("bell", "专注完成提示音", isOn: $model.sound)
       Divider().padding(.vertical, 7)
       preferenceSwitch(

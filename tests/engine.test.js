@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve, join } from 'node:path'
+import { rmSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { initial, reduce, snapshot } from '../service/engine.js'
 import { recover } from '../service/restore.js'
 import { defaults } from '../src/layout.js'
@@ -74,10 +75,9 @@ test('迁移浏览器房间与旧专注，空白浏览器不会盖掉原布置',
   assert.equal(snapshot(s, now + 10).weather, 'storm')
   assert.equal(snapshot(s, now + 10).today, 25)
 })
-test('恢复前归档旧文件，保留后续日历和暂停状态，拒绝损坏的备份', async () => {
-  const root = resolve('test-results/.bule')
-  mkdirSync(root, { recursive: true })
-  const dir = mkdtempSync(join(root, 'restore-'))
+test('恢复前归档旧文件，保留后续日历和暂停状态，拒绝损坏的备份', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bule-restore-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const backup = initial(null, now)
   reduce(backup, { op: 'start', kind: 'focus', minutes: 1 }, now)
   reduce(backup, { op: 'pause', id: backup.event.id }, now + 1234)

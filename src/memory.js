@@ -268,7 +268,10 @@ export function mergeMemory(...sources) {
 }
 export function fromJournal(entries) {
   const memory = emptyMemory()
-  for (const { text, at } of entries) {
+  if (!Array.isArray(entries)) return memory
+  for (const entry of entries) {
+    if (!Number.isSafeInteger(entry?.at) || typeof entry.text !== 'string') continue
+    const { text, at } = entry
     const match = /^完成专注 · (\d+) 分钟$/.exec(text)
     if (match) memory.sessions[at] = Number(match[1])
   }
