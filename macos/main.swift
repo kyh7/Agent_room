@@ -10,7 +10,9 @@ func png(_ image: NSImage, _ path: String) {
 @MainActor final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private let model = Model()
   private lazy var localWeather = LocalWeather(channel: model.channel)
-  private lazy var fireworks = FireworksController(volume: model.fireworkVolume)
+  private lazy var fireworks = FireworksController(
+    volume: model.fireworkVolume,
+    preset: FireworkPreset(rawValue: model.fireworkStyle) ?? .mixed)
   private var status: NSStatusItem!
   private let panel = NSPopover()
   private var timer: Timer?
@@ -43,6 +45,13 @@ func png(_ image: NSImage, _ path: String) {
     panel.delegate = self
     model.refresh = { [weak self] in self?.paint() }
     model.fireworkVolumeChanged = { [weak self] value in self?.fireworks.setVolume(value) }
+    model.fireworkStyleChanged = { [weak self] raw in
+      self?.fireworks.setPreset(FireworkPreset(rawValue: raw) ?? .mixed)
+    }
+    fireworks.onPresetChanged = { [weak self] preset in
+      guard let self, self.model.fireworkStyle != preset.rawValue else { return }
+      self.model.fireworkStyle = preset.rawValue
+    }
     model.startFireworks = { [weak self] in
       guard let self else { return }
       self.panel.performClose(nil)

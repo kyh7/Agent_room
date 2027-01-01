@@ -52,9 +52,18 @@ final class Model: ObservableObject {
       fireworkVolumeChanged?(clamped)
     }
   }
+  @Published var fireworkStyle =
+    UserDefaults.standard.string(forKey: "fireworkStyle") ?? "mixed"
+  {
+    didSet {
+      if !Config.test { UserDefaults.standard.set(fireworkStyle, forKey: "fireworkStyle") }
+      fireworkStyleChanged?(fireworkStyle)
+    }
+  }
   var refresh: (() -> Void)?
   var startFireworks: (() -> Void)?
   var fireworkVolumeChanged: ((Double) -> Void)?
+  var fireworkStyleChanged: ((String) -> Void)?
   let channel = Channel()
   func act(_ action: String) {
     channel.send(["op": "act", "action": action])
@@ -480,6 +489,17 @@ struct Panel: View {
         "power.circle", "登录时自动启动", isOn: Binding(get: { model.login }, set: model.setLogin))
       preferenceSwitch("bell", "专注完成提示音", isOn: $model.sound)
       preferenceSwitch("fireworks", "专注庆祝烟花", isOn: $model.celebrateFireworks)
+      HStack(spacing: 0) {
+        rowLabel("wand.and.stars", "烟花样式")
+        Picker("烟花样式", selection: $model.fireworkStyle) {
+          Text("随机混放").tag("mixed")
+          Text("小八轮廓").tag("hachi")
+          Text("彩虹千轮").tag("rainbow")
+          Text("鎏金锦冠").tag("brocade")
+          Text("子母花束").tag("crossette")
+          Text("星环蝶舞").tag("saturn")
+        }.labelsHidden().fixedSize()
+      }.padding(.horizontal, 9).frame(height: 37)
       HStack(spacing: 10) {
         Image(systemName: model.fireworkVolume <= 0.005 ? "speaker.slash" : "speaker.wave.2")
           .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)

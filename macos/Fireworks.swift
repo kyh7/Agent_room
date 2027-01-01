@@ -2,13 +2,56 @@ import AVFoundation
 import AppKit
 import SpriteKit
 
-// MARK: - Pure Simulation & Choreography
+// MARK: - Presets, Colors & Pure Simulation
+
+enum FireworkPreset: String, CaseIterable {
+  case mixed
+  case hachi
+  case rainbow
+  case brocade
+  case crossette
+  case saturn
+
+  var name: String {
+    switch self {
+    case .mixed: return "随机混放"
+    case .hachi: return "小八轮廓"
+    case .rainbow: return "彩虹千轮"
+    case .brocade: return "鎏金锦冠"
+    case .crossette: return "子母花束"
+    case .saturn: return "星环蝶舞"
+    }
+  }
+
+  var shortName: String {
+    switch self {
+    case .mixed: return "随机"
+    case .hachi: return "小八"
+    case .rainbow: return "彩虹"
+    case .brocade: return "锦冠"
+    case .crossette: return "子母"
+    case .saturn: return "星环"
+    }
+  }
+
+  var shellStyle: FireworkShellStyle? {
+    switch self {
+    case .mixed: return nil
+    case .hachi: return .hachi
+    case .rainbow: return .rainbow
+    case .brocade: return .brocade
+    case .crossette: return .crossette
+    case .saturn: return .saturn
+    }
+  }
+}
 
 enum FireworkShellStyle: CaseIterable {
-  case peony
-  case chrysanthemum
-  case willow
-  case doubleRing
+  case hachi
+  case rainbow
+  case brocade
+  case crossette
+  case saturn
 }
 
 struct FireworkColor: Equatable {
@@ -18,23 +61,169 @@ struct FireworkColor: Equatable {
     NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
   }
 
-  // BULE warm night palette: honey gold, coral, mint, sky, lavender, champagne.
-  static let honey = FireworkColor(r: 1.00, g: 0.80, b: 0.42)
-  static let coral = FireworkColor(r: 1.00, g: 0.50, b: 0.60)
-  static let mint = FireworkColor(r: 0.45, g: 0.96, b: 0.83)
-  static let sky = FireworkColor(r: 0.60, g: 0.79, b: 1.00)
-  static let lavender = FireworkColor(r: 0.88, g: 0.64, b: 1.00)
-  static let champagne = FireworkColor(r: 1.00, g: 0.95, b: 0.82)
-  static let warmWhite = FireworkColor(r: 1.00, g: 0.98, b: 0.92)
+  func blended(to other: FireworkColor, fraction t: CGFloat) -> FireworkColor {
+    let k = min(1, max(0, t))
+    return FireworkColor(
+      r: r + (other.r - r) * k,
+      g: g + (other.g - g) * k,
+      b: b + (other.b - b) * k)
+  }
+
+  // Vivid BULE warm-night + Hachiware sky palette.
+  static let honey = FireworkColor(r: 1.00, g: 0.79, b: 0.34)
+  static let gold = FireworkColor(r: 1.00, g: 0.89, b: 0.50)
+  static let coral = FireworkColor(r: 1.00, g: 0.40, b: 0.55)
+  static let rose = FireworkColor(r: 1.00, g: 0.54, b: 0.84)
+  static let mint = FireworkColor(r: 0.30, g: 0.98, b: 0.80)
+  static let hachiBlue = FireworkColor(r: 0.36, g: 0.75, b: 1.00)
+  static let sky = FireworkColor(r: 0.50, g: 0.82, b: 1.00)
+  static let lavender = FireworkColor(r: 0.83, g: 0.54, b: 1.00)
+  static let champagne = FireworkColor(r: 1.00, g: 0.96, b: 0.84)
+  static let warmWhite = FireworkColor(r: 1.00, g: 0.99, b: 0.95)
+  static let blush = FireworkColor(r: 1.00, g: 0.48, b: 0.64)
+
+  static let rainbow: [FireworkColor] = [.coral, .honey, .mint, .sky, .lavender, .rose]
 
   static let pairs: [(FireworkColor, FireworkColor)] = [
-    (.honey, .champagne),
     (.coral, .honey),
     (.mint, .sky),
-    (.lavender, .champagne),
-    (.sky, .champagne),
-    (.coral, .lavender),
+    (.lavender, .rose),
+    (.honey, .champagne),
+    (.sky, .rose),
+    (.coral, .mint),
   ]
+}
+
+// MARK: - Hachiware Silhouette Pattern (sampled from MenuAvatar.hachi geometry)
+
+struct ShapedDot {
+  let nx, ny: CGFloat
+  let color: FireworkColor
+  let sizeScale: CGFloat
+}
+
+enum HachiPattern {
+  // Exact MenuAvatar.hachi coordinate space: x in [-9.65, 9.65], y (down) in [2.3, 19.0].
+  private static func map(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat) {
+    (x / 9.6, (11.1 - y) / 9.6)
+  }
+
+  private static func sampleCubic(
+    _ p0: (CGFloat, CGFloat), _ c1: (CGFloat, CGFloat), _ c2: (CGFloat, CGFloat),
+    _ p1: (CGFloat, CGFloat), steps: Int, colorFor: (CGFloat, CGFloat) -> FireworkColor,
+    size: CGFloat = 1.0
+  ) -> [ShapedDot] {
+    var out: [ShapedDot] = []
+    out.reserveCapacity(steps)
+    for i in 0..<steps {
+      let t = CGFloat(i) / CGFloat(steps)
+      let u = 1 - t
+      let x =
+        u * u * u * p0.0 + 3 * u * u * t * c1.0 + 3 * u * t * t * c2.0 + t * t * t * p1.0
+      let y =
+        u * u * u * p0.1 + 3 * u * u * t * c1.1 + 3 * u * t * t * c2.1 + t * t * t * p1.1
+      let (nx, ny) = map(x, y)
+      out.append(ShapedDot(nx: nx, ny: ny, color: colorFor(x, y), sizeScale: size))
+    }
+    return out
+  }
+
+  private static func sampleQuad(
+    _ p0: (CGFloat, CGFloat), _ c: (CGFloat, CGFloat), _ p1: (CGFloat, CGFloat),
+    steps: Int, includeEnd: Bool = false, color: FireworkColor, size: CGFloat = 1.0
+  ) -> [ShapedDot] {
+    let total = includeEnd ? steps + 1 : steps
+    var out: [ShapedDot] = []
+    out.reserveCapacity(total)
+    for i in 0..<total {
+      let t = CGFloat(i) / CGFloat(steps)
+      let u = 1 - t
+      let x = u * u * p0.0 + 2 * u * t * c.0 + t * t * p1.0
+      let y = u * u * p0.1 + 2 * u * t * c.1 + t * t * p1.1
+      let (nx, ny) = map(x, y)
+      out.append(ShapedDot(nx: nx, ny: ny, color: color, sizeScale: size))
+    }
+    return out
+  }
+
+  static let dots: [ShapedDot] = {
+    var list: [ShapedDot] = []
+    let rimColor: (CGFloat, CGFloat) -> FireworkColor = { _, y in
+      y < 8.1 ? .hachiBlue : .warmWhite
+    }
+
+    // 1. Round mochi head + plump cat ears (clockwise from chin, matching MenuAvatar.hachi).
+    list += sampleCubic(
+      (0, 19.0), (6.25, 19.0), (9.9, 16.5), (9.65, 12.6), steps: 11, colorFor: rimColor)
+    list += sampleCubic(
+      (9.65, 12.6), (9.5, 9.75), (8.75, 7.85), (7.75, 6.55), steps: 7, colorFor: rimColor)
+    list += sampleCubic(
+      (7.75, 6.55), (7.65, 1.85), (6.15, 1.25), (3.0, 4.05), steps: 11,
+      colorFor: { _, _ in .hachiBlue }, size: 1.06)
+    list += sampleQuad((3.0, 4.05), (0, 3.45), (-3.0, 4.05), steps: 6, color: .hachiBlue, size: 1.05)
+    list += sampleCubic(
+      (-3.0, 4.05), (-6.15, 1.25), (-7.65, 1.85), (-7.75, 6.55), steps: 11,
+      colorFor: { _, _ in .hachiBlue }, size: 1.06)
+    list += sampleCubic(
+      (-7.75, 6.55), (-8.75, 7.85), (-9.5, 9.75), (-9.65, 12.6), steps: 7, colorFor: rimColor)
+    list += sampleCubic(
+      (-9.65, 12.6), (-9.9, 16.5), (-6.25, 19.0), (0, 19.0), steps: 11, colorFor: rimColor)
+
+    // 2. Signature scalloped blue "八" hairline sweeping out from forehead center to temples.
+    list += sampleCubic(
+      (0, 5.15), (2.3, 7.85), (5.9, 8.85), (8.75, 7.95), steps: 10,
+      colorFor: { _, _ in .hachiBlue }, size: 1.08)
+    list += sampleCubic(
+      (0, 5.15), (-2.3, 7.85), (-5.9, 8.85), (-8.75, 7.95), steps: 10,
+      colorFor: { _, _ in .hachiBlue }, size: 1.08)
+
+    // Soft blue shimmer fill inside the two ears & cap so the blue bangs read instantly.
+    for side in [-1.0, 1.0] as [CGFloat] {
+      for pt in [(5.8, 4.3), (4.6, 5.3), (6.5, 5.9), (3.0, 5.7), (5.4, 6.7)] as [(CGFloat, CGFloat)] {
+        let (nx, ny) = map(pt.0 * side, pt.1)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .sky, sizeScale: 0.88))
+      }
+    }
+
+    // 3. Cute compact sparkling eyes + delicate floating Hachi eyebrows.
+    for side in [-1.0, 1.0] as [CGFloat] {
+      // Short signature floating eyebrows in Hachi blue.
+      for pt in [(2.75, 9.22), (3.42, 9.36)] as [(CGFloat, CGFloat)] {
+        let (bx, by) = map(pt.0 * side, pt.1)
+        list.append(ShapedDot(nx: bx, ny: by, color: .hachiBlue, sizeScale: 0.72))
+      }
+
+      // Compact glistening button eye (white upper sparkle + soft sky lower gleam, no hollow ring).
+      let cx: CGFloat = 3.45 * side
+      let cy: CGFloat = 11.75
+      let (topX, topY) = map(cx - 0.14 * side, cy - 0.24)
+      let (midX, midY) = map(cx, cy + 0.04)
+      let (lowLX, lowLY) = map(cx - 0.30, cy + 0.34)
+      let (lowRX, lowRY) = map(cx + 0.30, cy + 0.34)
+      list.append(ShapedDot(nx: topX, ny: topY, color: .warmWhite, sizeScale: 1.38))
+      list.append(ShapedDot(nx: midX, ny: midY, color: .warmWhite, sizeScale: 1.12))
+      list.append(ShapedDot(nx: lowLX, ny: lowLY, color: .sky, sizeScale: 0.82))
+      list.append(ShapedDot(nx: lowRX, ny: lowRY, color: .sky, sizeScale: 0.82))
+    }
+
+    // 4. Rosy cheek blushes (3 glowing strokes per side).
+    for side in [-1.0, 1.0] as [CGFloat] {
+      for dx in [-0.92, 0.0, 0.92] as [CGFloat] {
+        let (nx, ny) = map((6.25 + dx) * side, 13.55)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 1.05))
+      }
+    }
+
+    // 5. Cute nose + clean ω upper lip + happy rosy smile curve.
+    let (noseX, noseY) = map(0, 13.52)
+    list.append(ShapedDot(nx: noseX, ny: noseY, color: .warmWhite, sizeScale: 0.78))
+    list += sampleQuad((-1.72, 14.12), (-0.86, 15.05), (0, 14.08), steps: 4, color: .warmWhite, size: 0.88)
+    list += sampleQuad(
+      (0, 14.08), (0.86, 15.05), (1.72, 14.12), steps: 4, includeEnd: true, color: .warmWhite, size: 0.88)
+    list += sampleQuad((-0.95, 15.22), (0, 16.45), (0.95, 15.22), steps: 3, includeEnd: true, color: .blush, size: 0.84)
+
+    return list
+  }()
 }
 
 struct FireworkRocket {
@@ -55,6 +244,9 @@ enum FireworkParticleKind {
   case streak
   case ember
   case crackleSeed
+  case subBurst
+  case strobe
+  case shaped
 }
 
 struct FireworkParticle {
@@ -66,6 +258,7 @@ struct FireworkParticle {
   let gravity: CGFloat
   let baseSize: CGFloat
   let color: FireworkColor
+  let endColor: FireworkColor?
   let kind: FireworkParticleKind
   let flickerPhase: CGFloat
   let flickerSpeed: CGFloat
@@ -78,6 +271,7 @@ struct FireworkFlash {
   let lifetime: CGFloat
   let maxRadius: CGFloat
   let color: FireworkColor
+  let additive: Bool
 }
 
 struct FireworkAudioCue: Equatable {
@@ -98,14 +292,19 @@ struct CelebrationShot {
 
 /// Deterministic, headless-testable firework particle physics.
 final class FireworkSimulation {
-  static let maxRockets = 14
-  static let maxParticles = 960
+  static let maxRockets = 28
+  static let maxParticles = 2600
   static let maxHoldDuration: CGFloat = 1.45
 
   private(set) var rockets: [FireworkRocket] = []
   private(set) var particles: [FireworkParticle] = []
   private(set) var flashes: [FireworkFlash] = []
   private var paletteIndex = 0
+  private var mixedStyleIndex = 0
+
+  private static let mixedCycle: [FireworkShellStyle] = [
+    .rainbow, .brocade, .crossette, .saturn, .hachi,
+  ]
 
   var isActive: Bool {
     !rockets.isEmpty || !particles.isEmpty || !flashes.isEmpty
@@ -117,66 +316,141 @@ final class FireworkSimulation {
     return 1 - pow(1 - linear, 1.65)
   }
 
-  static let celebrationSalvo: [CelebrationShot] = [
-    CelebrationShot(
-      delay: 0.00, nx: 0.27, ny: 0.66, charge: 0.36, style: .chrysanthemum,
-      primary: .honey, secondary: .champagne),
-    CelebrationShot(
-      delay: 0.44, nx: 0.73, ny: 0.70, charge: 0.42, style: .peony,
-      primary: .coral, secondary: .honey),
-    CelebrationShot(
-      delay: 1.02, nx: 0.41, ny: 0.76, charge: 0.56, style: .chrysanthemum,
-      primary: .mint, secondary: .sky),
-    CelebrationShot(
-      delay: 1.56, nx: 0.61, ny: 0.72, charge: 0.62, style: .doubleRing,
-      primary: .lavender, secondary: .champagne),
-    CelebrationShot(
-      delay: 2.34, nx: 0.23, ny: 0.62, charge: 0.45, style: .peony,
-      primary: .sky, secondary: .champagne),
-    CelebrationShot(
-      delay: 2.48, nx: 0.77, ny: 0.64, charge: 0.48, style: .peony,
-      primary: .coral, secondary: .lavender),
-    CelebrationShot(
-      delay: 3.16, nx: 0.50, ny: 0.78, charge: 1.00, style: .willow,
-      primary: .honey, secondary: .champagne),
-  ]
+  /// Generates well-separated panoramic target points for Spacebar multi-point volleys.
+  static func volleyTargets(count: Int, bounds: CGSize) -> [CGPoint] {
+    let n = max(1, count)
+    let marginX = max(84, bounds.width * 0.11)
+    let usableW = max(120, bounds.width - marginX * 2)
+    let slotW = usableW / CGFloat(n)
+    let minY = max(150, bounds.height * 0.44)
+    let maxY = max(minY + 40, bounds.height * 0.82)
+    var points: [CGPoint] = []
+    points.reserveCapacity(n)
+    for i in 0..<n {
+      let jitterX = CGFloat.random(in: (-slotW * 0.30)...(slotW * 0.30))
+      let x = marginX + (CGFloat(i) + 0.5) * slotW + jitterX
+      let y = CGFloat.random(in: minY...maxY)
+      points.append(CGPoint(x: x, y: y))
+    }
+    return points.shuffled()
+  }
+
+  static func volleyCount(for charge: CGFloat) -> Int {
+    charge >= 0.78 ? 7 : charge >= 0.40 ? 6 : 5
+  }
+
+  static func celebrationSalvo(for preset: FireworkPreset) -> [CelebrationShot] {
+    if let chosen = preset.shellStyle {
+      if chosen == .hachi {
+        return [
+          CelebrationShot(
+            delay: 0.00, nx: 0.24, ny: 0.65, charge: 0.40, style: .rainbow,
+            primary: .sky, secondary: .champagne),
+          CelebrationShot(
+            delay: 0.45, nx: 0.76, ny: 0.67, charge: 0.42, style: .saturn,
+            primary: .coral, secondary: .honey),
+          CelebrationShot(
+            delay: 1.15, nx: 0.34, ny: 0.72, charge: 0.55, style: .hachi,
+            primary: .hachiBlue, secondary: .warmWhite),
+          CelebrationShot(
+            delay: 1.75, nx: 0.68, ny: 0.70, charge: 0.55, style: .hachi,
+            primary: .hachiBlue, secondary: .warmWhite),
+          CelebrationShot(
+            delay: 2.65, nx: 0.50, ny: 0.66, charge: 1.00, style: .hachi,
+            primary: .hachiBlue, secondary: .warmWhite),
+        ]
+      }
+      return [
+        CelebrationShot(
+          delay: 0.00, nx: 0.26, ny: 0.66, charge: 0.42, style: chosen,
+          primary: .coral, secondary: .honey),
+        CelebrationShot(
+          delay: 0.52, nx: 0.74, ny: 0.69, charge: 0.46, style: chosen,
+          primary: .mint, secondary: .sky),
+        CelebrationShot(
+          delay: 1.15, nx: 0.38, ny: 0.75, charge: 0.60, style: chosen,
+          primary: .lavender, secondary: .rose),
+        CelebrationShot(
+          delay: 1.75, nx: 0.63, ny: 0.72, charge: 0.62, style: chosen,
+          primary: .honey, secondary: .champagne),
+        CelebrationShot(
+          delay: 2.55, nx: 0.22, ny: 0.62, charge: 0.48, style: chosen,
+          primary: .sky, secondary: .rose),
+        CelebrationShot(
+          delay: 2.70, nx: 0.78, ny: 0.64, charge: 0.48, style: chosen,
+          primary: .coral, secondary: .mint),
+        CelebrationShot(
+          delay: 3.35, nx: 0.50, ny: 0.66, charge: 1.00, style: .hachi,
+          primary: .hachiBlue, secondary: .warmWhite),
+      ]
+    }
+
+    // Default mixed celebration: multi-style colorful buildup + grand centerpiece Hachi finale.
+    return [
+      CelebrationShot(
+        delay: 0.00, nx: 0.25, ny: 0.66, charge: 0.45, style: .rainbow,
+        primary: .coral, secondary: .honey),
+      CelebrationShot(
+        delay: 0.48, nx: 0.75, ny: 0.70, charge: 0.48, style: .saturn,
+        primary: .sky, secondary: .rose),
+      CelebrationShot(
+        delay: 1.08, nx: 0.38, ny: 0.75, charge: 0.60, style: .crossette,
+        primary: .mint, secondary: .lavender),
+      CelebrationShot(
+        delay: 1.68, nx: 0.64, ny: 0.73, charge: 0.65, style: .brocade,
+        primary: .honey, secondary: .champagne),
+      CelebrationShot(
+        delay: 2.42, nx: 0.22, ny: 0.62, charge: 0.48, style: .rainbow,
+        primary: .lavender, secondary: .mint),
+      CelebrationShot(
+        delay: 2.56, nx: 0.78, ny: 0.64, charge: 0.50, style: .saturn,
+        primary: .coral, secondary: .gold),
+      CelebrationShot(
+        delay: 3.28, nx: 0.50, ny: 0.65, charge: 1.00, style: .hachi,
+        primary: .hachiBlue, secondary: .warmWhite),
+    ]
+  }
 
   @discardableResult
   func launch(
     target: CGPoint,
     bounds: CGSize,
     charge rawCharge: CGFloat,
+    preset: FireworkPreset = .mixed,
     style forcedStyle: FireworkShellStyle? = nil,
     colors: (FireworkColor, FireworkColor)? = nil
   ) -> FireworkAudioCue {
     let charge = min(1, max(0, rawCharge))
-    let clampedX = min(max(target.x, 36), max(36, bounds.width - 36))
-    let clampedY = min(max(target.y, 90), max(90, bounds.height - 48))
-    let startX = clampedX + CGFloat.random(in: -36...36)
+    let clampedX = min(max(target.x, 44), max(44, bounds.width - 44))
+    let clampedY = min(max(target.y, 110), max(110, bounds.height - 64))
+    let startX = clampedX + CGFloat.random(in: -38...38)
     let startY: CGFloat = 12
-    let dy = max(48, clampedY - startY)
+    let dy = max(56, clampedY - startY)
     let flight = min(0.58, max(0.24, 0.20 + (dy / max(bounds.height, 480)) * 0.40))
     let rocketGravity: CGFloat = 520
     let vx = (clampedX - startX) / flight
     let vy = (dy + 0.5 * rocketGravity * flight * flight) / flight
 
-    let pair: (FireworkColor, FireworkColor)
-    if let colors {
-      pair = colors
-    } else {
-      pair = FireworkColor.pairs[paletteIndex % FireworkColor.pairs.count]
-      paletteIndex += 1
-    }
-
     let style: FireworkShellStyle
     if let forcedStyle {
       style = forcedStyle
-    } else if charge >= 0.72 {
-      style = Bool.random() ? .doubleRing : .willow
-    } else if charge >= 0.35 {
-      style = [.chrysanthemum, .doubleRing, .willow].randomElement()!
+    } else if let chosen = preset.shellStyle {
+      style = chosen
     } else {
-      style = [.peony, .chrysanthemum, .willow].randomElement()!
+      style = Self.mixedCycle[mixedStyleIndex % Self.mixedCycle.count]
+      mixedStyleIndex += 1
+    }
+
+    let pair: (FireworkColor, FireworkColor)
+    if let colors {
+      pair = colors
+    } else if style == .hachi {
+      pair = (.hachiBlue, .warmWhite)
+    } else if style == .brocade {
+      pair = (.honey, .champagne)
+    } else {
+      pair = FireworkColor.pairs[paletteIndex % FireworkColor.pairs.count]
+      paletteIndex += 1
     }
 
     if rockets.count >= Self.maxRockets { rockets.removeFirst() }
@@ -186,7 +460,7 @@ final class FireworkSimulation {
         primary: pair.0, secondary: pair.1, style: style, flightTime: flight))
 
     let pan = Self.panFor(x: clampedX, width: bounds.width)
-    return FireworkAudioCue(kind: .launch, pan: pan, intensity: Float(0.55 + 0.45 * charge))
+    return FireworkAudioCue(kind: .launch, pan: pan, intensity: Float(0.58 + 0.42 * charge))
   }
 
   func step(dt rawDt: CGFloat, bounds: CGSize) -> [FireworkAudioCue] {
@@ -203,21 +477,22 @@ final class FireworkSimulation {
       r.y += r.vy * dt - 0.5 * rocketGravity * dt * dt
       r.vy -= rocketGravity * dt
 
-      r.trailCarry += dt * (44 + 24 * r.charge)
+      r.trailCarry += dt * (54 + 28 * r.charge)
       while r.trailCarry >= 1 {
         r.trailCarry -= 1
         appendParticle(
           FireworkParticle(
-            x: r.x + CGFloat.random(in: -2.5...2.5),
-            y: r.y + CGFloat.random(in: -2.5...2.5),
-            vx: -r.vx * 0.14 + CGFloat.random(in: -22...22),
-            vy: -r.vy * 0.12 + CGFloat.random(in: -30...8),
+            x: r.x + CGFloat.random(in: -3...3),
+            y: r.y + CGFloat.random(in: -3...3),
+            vx: -r.vx * 0.14 + CGFloat.random(in: -24...24),
+            vy: -r.vy * 0.12 + CGFloat.random(in: -32...10),
             age: 0,
-            lifetime: CGFloat.random(in: 0.22...0.42),
-            drag: 3.4,
-            gravity: 160,
-            baseSize: CGFloat.random(in: 4.5...7.5) + r.charge * 2.2,
-            color: .champagne,
+            lifetime: CGFloat.random(in: 0.24...0.46),
+            drag: 3.3,
+            gravity: 155,
+            baseSize: CGFloat.random(in: 5...8.5) + r.charge * 2.5,
+            color: r.style == .hachi ? .sky : .gold,
+            endColor: .champagne,
             kind: .ember,
             flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
             flickerSpeed: CGFloat.random(in: 18...28)))
@@ -234,6 +509,8 @@ final class FireworkSimulation {
     var spawned: [FireworkParticle] = []
     var crackleTriggered = false
     var crackleX: CGFloat = 0
+    var subBurstTriggered = false
+    var subBurstX: CGFloat = 0
     var nextParticles: [FireworkParticle] = []
     nextParticles.reserveCapacity(particles.count)
 
@@ -243,16 +520,38 @@ final class FireworkSimulation {
         if p.kind == .crackleSeed {
           crackleTriggered = true
           crackleX = p.x
-          for _ in 0..<5 {
+          for _ in 0..<6 {
             let a = CGFloat.random(in: 0...(2 * .pi))
-            let s = CGFloat.random(in: 24...86)
+            let s = CGFloat.random(in: 28...98)
             spawned.append(
               FireworkParticle(
                 x: p.x, y: p.y, vx: cos(a) * s, vy: sin(a) * s, age: 0,
-                lifetime: CGFloat.random(in: 0.20...0.38), drag: 4.2, gravity: 140,
-                baseSize: CGFloat.random(in: 4.5...7.5), color: .warmWhite, kind: .ember,
+                lifetime: CGFloat.random(in: 0.24...0.44), drag: 4.0, gravity: 140,
+                baseSize: CGFloat.random(in: 5.5...9.0), color: .warmWhite, endColor: p.color,
+                kind: .strobe,
                 flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-                flickerSpeed: CGFloat.random(in: 28...42)))
+                flickerSpeed: CGFloat.random(in: 30...45)))
+          }
+        } else if p.kind == .subBurst {
+          // Crossette secondary miniature bouquet burst!
+          subBurstTriggered = true
+          subBurstX = p.x
+          flashes.append(
+            FireworkFlash(
+              x: p.x, y: p.y, lifetime: 0.24, maxRadius: 72, color: p.color, additive: true))
+          let miniCount = 12
+          let accent = p.endColor ?? .champagne
+          for k in 0..<miniCount {
+            let a = (CGFloat(k) / CGFloat(miniCount)) * 2 * .pi + CGFloat.random(in: -0.14...0.14)
+            let s = CGFloat.random(in: 75...145)
+            spawned.append(
+              FireworkParticle(
+                x: p.x, y: p.y, vx: cos(a) * s + p.vx * 0.22, vy: sin(a) * s + p.vy * 0.22,
+                age: 0, lifetime: CGFloat.random(in: 0.78...1.25), drag: 2.1, gravity: 150,
+                baseSize: CGFloat.random(in: 9.5...13.5), color: k % 3 == 0 ? accent : p.color,
+                endColor: .champagne, kind: .streak,
+                flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+                flickerSpeed: CGFloat.random(in: 18...28)))
           }
         }
         continue
@@ -264,17 +563,18 @@ final class FireworkSimulation {
       p.x += p.vx * dt
       p.y += p.vy * dt
 
-      if p.kind == .streak && p.age < p.lifetime * 0.72 {
-        p.tailCarry += dt * 16
+      if (p.kind == .streak || p.kind == .subBurst) && p.age < p.lifetime * 0.74 {
+        p.tailCarry += dt * (p.kind == .subBurst ? 26 : 18)
         if p.tailCarry >= 1 {
           p.tailCarry -= 1
           spawned.append(
             FireworkParticle(
               x: p.x, y: p.y,
-              vx: p.vx * 0.08 + CGFloat.random(in: -10...10),
-              vy: p.vy * 0.08 + CGFloat.random(in: -10...10),
-              age: 0, lifetime: CGFloat.random(in: 0.24...0.45), drag: 3.8, gravity: 90,
-              baseSize: max(3.5, p.baseSize * 0.48), color: .champagne, kind: .ember,
+              vx: p.vx * 0.08 + CGFloat.random(in: -12...12),
+              vy: p.vy * 0.08 + CGFloat.random(in: -12...12),
+              age: 0, lifetime: CGFloat.random(in: 0.26...0.50), drag: 3.6, gravity: 95,
+              baseSize: max(4.2, p.baseSize * 0.48), color: p.color, endColor: .champagne,
+              kind: .ember,
               flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
               flickerSpeed: CGFloat.random(in: 16...26)))
         }
@@ -285,10 +585,14 @@ final class FireworkSimulation {
 
     particles = nextParticles
     for s in spawned { appendParticle(s) }
-    if crackleTriggered {
+    if subBurstTriggered {
       cues.append(
         FireworkAudioCue(
-          kind: .crackle, pan: Self.panFor(x: crackleX, width: bounds.width), intensity: 0.65))
+          kind: .crackle, pan: Self.panFor(x: subBurstX, width: bounds.width), intensity: 0.85))
+    } else if crackleTriggered {
+      cues.append(
+        FireworkAudioCue(
+          kind: .crackle, pan: Self.panFor(x: crackleX, width: bounds.width), intensity: 0.68))
     }
 
     flashes = flashes.compactMap { flash in
@@ -307,121 +611,269 @@ final class FireworkSimulation {
   }
 
   private func burst(rocket r: FireworkRocket, bounds: CGSize, cues: inout [FireworkAudioCue]) {
-    let scale = 0.82 + 0.92 * r.charge
-    let baseRadius = 155 * scale
-    let count = Int((46 + 68 * r.charge).rounded())
+    let scale = 0.86 + 0.96 * r.charge
+    let baseRadius = 225 * scale
+    let count = Int((72 + 96 * r.charge).rounded())
 
+    // Dual-layer flash: soft alpha veil (visible on light windows) + additive radiant core.
     flashes.append(
       FireworkFlash(
-        x: r.x, y: r.y, lifetime: 0.42 + 0.16 * r.charge, maxRadius: baseRadius * 1.15,
-        color: r.primary))
+        x: r.x, y: r.y, lifetime: 0.48 + 0.18 * r.charge, maxRadius: baseRadius * 1.25,
+        color: r.primary, additive: false))
     flashes.append(
       FireworkFlash(
-        x: r.x, y: r.y, lifetime: 0.22 + 0.06 * r.charge, maxRadius: baseRadius * 0.45,
-        color: .warmWhite))
+        x: r.x, y: r.y, lifetime: 0.34 + 0.12 * r.charge, maxRadius: baseRadius * 0.88,
+        color: r.secondary, additive: true))
+    flashes.append(
+      FireworkFlash(
+        x: r.x, y: r.y, lifetime: 0.22 + 0.06 * r.charge, maxRadius: baseRadius * 0.46,
+        color: .warmWhite, additive: true))
 
-    let goldenAngle: CGFloat = 2.39996323
     switch r.style {
-    case .peony:
-      for i in 0..<count {
-        let u = (CGFloat(i) + 0.5) / CGFloat(count)
-        let ring = sqrt(max(0, 1 - pow(1 - 2 * u, 2)))
-        let angle = CGFloat(i) * goldenAngle + CGFloat.random(in: -0.14...0.14)
-        let speed = baseRadius * (0.48 + 0.64 * ring) * CGFloat.random(in: 0.88...1.12)
-        appendParticle(
-          FireworkParticle(
-            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
-            age: 0, lifetime: CGFloat.random(in: 1.05...1.65) + 0.35 * r.charge,
-            drag: 1.65, gravity: 175,
-            baseSize: CGFloat.random(in: 9...14) * (0.85 + 0.32 * r.charge),
-            color: i % 5 == 0 ? r.secondary : r.primary, kind: .star,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-            flickerSpeed: CGFloat.random(in: 15...24)))
-      }
+    case .hachi:
+      spawnHachi(rocket: r, radius: baseRadius * 0.82)
 
-    case .chrysanthemum:
-      let stars = Int(Double(count) * 0.92)
-      for i in 0..<stars {
-        let angle = (CGFloat(i) / CGFloat(stars)) * 2 * .pi + CGFloat.random(in: -0.06...0.06)
-        let shellLayer: CGFloat = i % 3 == 0 ? 0.66 : 1.0
-        let speed = baseRadius * 1.18 * shellLayer * CGFloat.random(in: 0.90...1.10)
-        appendParticle(
-          FireworkParticle(
-            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
-            age: 0, lifetime: CGFloat.random(in: 1.25...1.85) + 0.38 * r.charge,
-            drag: 1.48, gravity: 165,
-            baseSize: CGFloat.random(in: 10...15) * (0.88 + 0.30 * r.charge),
-            color: i % 3 == 0 ? r.secondary : r.primary, kind: .streak,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-            flickerSpeed: CGFloat.random(in: 16...24)))
-      }
+    case .rainbow:
+      spawnRainbow(rocket: r, baseRadius: baseRadius, count: count)
 
-    case .willow:
-      let strands = Int(Double(count) * 0.85)
-      for i in 0..<strands {
-        let angle = (CGFloat(i) / CGFloat(strands)) * 2 * .pi + CGFloat.random(in: -0.08...0.08)
-        let speed = baseRadius * CGFloat.random(in: 0.56...1.06)
-        appendParticle(
-          FireworkParticle(
-            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed + 30,
-            age: 0, lifetime: CGFloat.random(in: 1.75...2.45) + 0.45 * r.charge,
-            drag: 1.15, gravity: 245,
-            baseSize: CGFloat.random(in: 9...13) * (0.90 + 0.25 * r.charge),
-            color: i % 4 == 0 ? .champagne : .honey, kind: .streak,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-            flickerSpeed: CGFloat.random(in: 14...22)))
-      }
+    case .brocade:
+      spawnBrocade(rocket: r, baseRadius: baseRadius * 1.18, count: count)
 
-    case .doubleRing:
-      let outer = Int(Double(count) * 0.65)
-      let inner = max(18, count - outer)
-      for i in 0..<outer {
-        let angle = (CGFloat(i) / CGFloat(outer)) * 2 * .pi + CGFloat.random(in: -0.04...0.04)
-        let speed = baseRadius * 1.16 * CGFloat.random(in: 0.94...1.06)
-        appendParticle(
-          FireworkParticle(
-            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
-            age: 0, lifetime: CGFloat.random(in: 1.35...1.95) + 0.35 * r.charge,
-            drag: 1.45, gravity: 170,
-            baseSize: CGFloat.random(in: 10...14) * (0.88 + 0.28 * r.charge),
-            color: r.primary, kind: .streak,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-            flickerSpeed: CGFloat.random(in: 16...24)))
-      }
-      for i in 0..<inner {
-        let angle = (CGFloat(i) / CGFloat(inner)) * 2 * .pi + 0.12
-        let speed = baseRadius * 0.56 * CGFloat.random(in: 0.92...1.08)
-        appendParticle(
-          FireworkParticle(
-            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
-            age: 0, lifetime: CGFloat.random(in: 0.95...1.45) + 0.25 * r.charge,
-            drag: 1.85, gravity: 145,
-            baseSize: CGFloat.random(in: 9...12.5),
-            color: r.secondary, kind: .star,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
-            flickerSpeed: CGFloat.random(in: 18...26)))
-      }
+    case .crossette:
+      spawnCrossette(rocket: r, baseRadius: baseRadius)
+
+    case .saturn:
+      spawnSaturn(rocket: r, baseRadius: baseRadius, count: count)
     }
 
-    // High-charge bursts add crackling secondary micro-pops.
-    if r.charge >= 0.55 {
-      let seeds = Int((6 + 10 * (r.charge - 0.55) / 0.45).rounded())
+    // High-charge bursts add crisp sparkling crackle seeds.
+    if r.charge >= 0.48 && r.style != .crossette {
+      let seeds = Int((8 + 12 * (r.charge - 0.48) / 0.52).rounded())
       for i in 0..<seeds {
-        let angle = (CGFloat(i) / CGFloat(seeds)) * 2 * .pi + CGFloat.random(in: -0.25...0.25)
-        let speed = baseRadius * CGFloat.random(in: 0.65...1.12)
+        let angle = (CGFloat(i) / CGFloat(seeds)) * 2 * .pi + CGFloat.random(in: -0.22...0.22)
+        let speed = baseRadius * CGFloat.random(in: 0.72...1.18)
         appendParticle(
           FireworkParticle(
             x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
-            age: 0, lifetime: CGFloat.random(in: 0.55...0.95), drag: 1.5, gravity: 180,
-            baseSize: 6.5, color: .warmWhite, kind: .crackleSeed,
-            flickerPhase: CGFloat.random(in: 0...(2 * .pi)), flickerSpeed: 26))
+            age: 0, lifetime: CGFloat.random(in: 0.60...1.02), drag: 1.55, gravity: 170,
+            baseSize: 7.5, color: FireworkColor.rainbow[i % FireworkColor.rainbow.count],
+            endColor: .warmWhite, kind: .crackleSeed,
+            flickerPhase: CGFloat.random(in: 0...(2 * .pi)), flickerSpeed: 28))
       }
     }
 
     cues.append(
       FireworkAudioCue(
         kind: .burst, pan: Self.panFor(x: r.x, width: bounds.width),
-        intensity: Float(0.62 + 0.38 * r.charge)))
+        intensity: Float(0.68 + 0.32 * r.charge)))
+  }
+
+  private func spawnHachi(rocket r: FireworkRocket, radius: CGFloat) {
+    // High-drag Katamono physics: expands swiftly to radius = v / drag and holds a crisp face.
+    let drag: CGFloat = 3.15
+    let velocityScale = radius * drag
+    let dotBase = 11.5 + 4.5 * r.charge
+    let life = 2.05 + 0.55 * r.charge
+
+    for dot in HachiPattern.dots {
+      let jitterX = CGFloat.random(in: -0.012...0.012)
+      let jitterY = CGFloat.random(in: -0.012...0.012)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y,
+          vx: (dot.nx + jitterX) * velocityScale,
+          vy: (dot.ny + jitterY) * velocityScale,
+          age: 0,
+          lifetime: life + CGFloat.random(in: -0.14...0.22),
+          drag: drag,
+          gravity: 34,
+          baseSize: dotBase * dot.sizeScale,
+          color: dot.color,
+          endColor: dot.color == .hachiBlue ? .sky : .champagne,
+          kind: .shaped,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+          flickerSpeed: CGFloat.random(in: 14...22)))
+    }
+
+    // Charged / finale Hachi adds an outer festive pastel star halo framing the face.
+    if r.charge >= 0.42 {
+      let haloCount = Int((34 + 34 * r.charge).rounded())
+      for i in 0..<haloCount {
+        let angle = (CGFloat(i) / CGFloat(haloCount)) * 2 * .pi + CGFloat.random(in: -0.04...0.04)
+        let speed = radius * 1.48 * CGFloat.random(in: 0.94...1.08)
+        let hue = FireworkColor.rainbow[i % FireworkColor.rainbow.count]
+        appendParticle(
+          FireworkParticle(
+            x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+            age: 0, lifetime: CGFloat.random(in: 1.55...2.15), drag: 1.45, gravity: 155,
+            baseSize: CGFloat.random(in: 10.5...14.5), color: hue, endColor: .champagne,
+            kind: .streak,
+            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+            flickerSpeed: CGFloat.random(in: 18...28)))
+      }
+    }
+  }
+
+  private func spawnRainbow(rocket r: FireworkRocket, baseRadius: CGFloat, count: Int) {
+    let palette = FireworkColor.rainbow
+    let goldenAngle: CGFloat = 2.39996323
+    let outerCount = Int(Double(count) * 0.72)
+    let innerCount = max(28, count - outerCount)
+
+    // Outer vivid rainbow petals with streaks & color-shifting tails.
+    for i in 0..<outerCount {
+      let angle = (CGFloat(i) / CGFloat(outerCount)) * 2 * .pi + CGFloat.random(in: -0.05...0.05)
+      let sector = (i * palette.count / outerCount) % palette.count
+      let color = palette[sector]
+      let nextColor = palette[(sector + 1) % palette.count]
+      let ringScale: CGFloat = i % 3 == 0 ? 0.76 : 1.08
+      let speed = baseRadius * ringScale * CGFloat.random(in: 0.90...1.12)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 1.45...2.10) + 0.35 * r.charge,
+          drag: 1.42, gravity: 165,
+          baseSize: CGFloat.random(in: 12...17) * (0.9 + 0.25 * r.charge),
+          color: color, endColor: nextColor, kind: .streak,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+          flickerSpeed: CGFloat.random(in: 16...26)))
+    }
+
+    // Inner 3D Fibonacci core flower in warm gold/champagne/rose.
+    for i in 0..<innerCount {
+      let u = (CGFloat(i) + 0.5) / CGFloat(innerCount)
+      let ring = sqrt(max(0, 1 - pow(1 - 2 * u, 2)))
+      let angle = CGFloat(i) * goldenAngle + CGFloat.random(in: -0.10...0.10)
+      let speed = baseRadius * (0.28 + 0.42 * ring) * CGFloat.random(in: 0.90...1.10)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 1.15...1.75) + 0.30 * r.charge,
+          drag: 1.75, gravity: 150,
+          baseSize: CGFloat.random(in: 10.5...14.5),
+          color: i % 2 == 0 ? .gold : palette[i % palette.count],
+          endColor: .champagne, kind: .star,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+          flickerSpeed: CGFloat.random(in: 20...30)))
+    }
+  }
+
+  private func spawnBrocade(rocket r: FireworkRocket, baseRadius: CGFloat, count: Int) {
+    let strands = Int(Double(count) * 0.90)
+    // Lush sweeping golden waterfall strands with glitter strobe finish.
+    for i in 0..<strands {
+      let angle = (CGFloat(i) / CGFloat(strands)) * 2 * .pi + CGFloat.random(in: -0.07...0.07)
+      let layer: CGFloat = i % 4 == 0 ? 0.64 : 1.0
+      let speed = baseRadius * layer * CGFloat.random(in: 0.78...1.12)
+      let isStrobe = i % 3 == 0
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed + 42,
+          age: 0, lifetime: CGFloat.random(in: 2.05...2.85) + 0.45 * r.charge,
+          drag: 1.08, gravity: 245,
+          baseSize: CGFloat.random(in: 11.5...16.5) * (0.92 + 0.25 * r.charge),
+          color: i % 5 == 0 ? .champagne : .honey,
+          endColor: isStrobe ? .warmWhite : .gold,
+          kind: isStrobe ? .strobe : .streak,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+          flickerSpeed: isStrobe ? CGFloat.random(in: 28...44) : CGFloat.random(in: 14...22)))
+    }
+
+    // Jewel-toned contrast core inside the golden brocade crown.
+    let coreCount = Int((22 + 24 * r.charge).rounded())
+    let coreHue: FireworkColor = Bool.random() ? .coral : .lavender
+    for i in 0..<coreCount {
+      let angle = (CGFloat(i) / CGFloat(coreCount)) * 2 * .pi
+      let speed = baseRadius * 0.42 * CGFloat.random(in: 0.85...1.12)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 1.05...1.55), drag: 1.85, gravity: 145,
+          baseSize: CGFloat.random(in: 11...15), color: coreHue, endColor: .rose, kind: .star,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)), flickerSpeed: 22))
+    }
+  }
+
+  private func spawnCrossette(rocket r: FireworkRocket, baseRadius: CGFloat) {
+    let carriers = Int((10 + 10 * r.charge).rounded())
+    let palette = FireworkColor.rainbow
+    for i in 0..<carriers {
+      let angle = (CGFloat(i) / CGFloat(carriers)) * 2 * .pi + CGFloat.random(in: -0.09...0.09)
+      let speed = baseRadius * CGFloat.random(in: 0.82...1.16)
+      let color = palette[i % palette.count]
+      let accent = palette[(i + 2) % palette.count]
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 0.42...0.60), drag: 1.35, gravity: 140,
+          baseSize: 15.5 + 3.5 * r.charge, color: color, endColor: accent, kind: .subBurst,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)), flickerSpeed: 20))
+    }
+
+    // Center accent flower that blooms immediately while the sub-bursts fly outward.
+    let centerCount = Int((26 + 24 * r.charge).rounded())
+    for i in 0..<centerCount {
+      let angle = (CGFloat(i) / CGFloat(centerCount)) * 2 * .pi
+      let speed = baseRadius * 0.48 * CGFloat.random(in: 0.84...1.12)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 1.15...1.65), drag: 1.80, gravity: 145,
+          baseSize: CGFloat.random(in: 10...14), color: .gold, endColor: .champagne, kind: .star,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)), flickerSpeed: 20))
+    }
+  }
+
+  private func spawnSaturn(rocket r: FireworkRocket, baseRadius: CGFloat, count: Int) {
+    let ringCount = Int(Double(count) * 0.52)
+    let coreCount = max(28, count - ringCount)
+    let tilt = CGFloat.random(in: -0.58...0.58)
+    let flatten: CGFloat = CGFloat.random(in: 0.30...0.44)
+
+    func addRing(tiltAngle: CGFloat, color: FireworkColor, endColor: FireworkColor, radiusScale: CGFloat) {
+      let ct = cos(tiltAngle)
+      let st = sin(tiltAngle)
+      for i in 0..<ringCount {
+        let a = (CGFloat(i) / CGFloat(ringCount)) * 2 * .pi
+        let lx = cos(a) * baseRadius * radiusScale
+        let ly = sin(a) * baseRadius * radiusScale * flatten
+        let vx = lx * ct - ly * st
+        let vy = lx * st + ly * ct
+        appendParticle(
+          FireworkParticle(
+            x: r.x, y: r.y, vx: vx, vy: vy,
+            age: 0, lifetime: CGFloat.random(in: 1.45...1.95) + 0.30 * r.charge,
+            drag: 1.50, gravity: 135,
+            baseSize: CGFloat.random(in: 11.5...15.5), color: color, endColor: endColor,
+            kind: .streak,
+            flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+            flickerSpeed: CGFloat.random(in: 18...26)))
+      }
+    }
+
+    addRing(tiltAngle: tilt, color: r.primary, endColor: .champagne, radiusScale: 1.24)
+    if r.charge >= 0.45 {
+      addRing(
+        tiltAngle: tilt + .pi / 2.2, color: r.secondary, endColor: .gold, radiusScale: 1.12)
+    }
+
+    // Contrasting saturated planet core.
+    let goldenAngle: CGFloat = 2.39996323
+    for i in 0..<coreCount {
+      let u = (CGFloat(i) + 0.5) / CGFloat(coreCount)
+      let rad = sqrt(max(0, 1 - pow(1 - 2 * u, 2)))
+      let angle = CGFloat(i) * goldenAngle
+      let speed = baseRadius * (0.25 + 0.44 * rad) * CGFloat.random(in: 0.90...1.10)
+      appendParticle(
+        FireworkParticle(
+          x: r.x, y: r.y, vx: cos(angle) * speed, vy: sin(angle) * speed,
+          age: 0, lifetime: CGFloat.random(in: 1.25...1.85) + 0.25 * r.charge,
+          drag: 1.72, gravity: 155,
+          baseSize: CGFloat.random(in: 10.5...14.5),
+          color: i % 3 == 0 ? .gold : r.secondary, endColor: .rose, kind: .star,
+          flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
+          flickerSpeed: CGFloat.random(in: 18...28)))
+    }
   }
 
   private func appendParticle(_ particle: FireworkParticle) {
@@ -443,12 +895,20 @@ final class FireworkSimulation {
 /// Lazily initialized AVAudioEngine synthesizer; stops hardware engine automatically when idle.
 final class FireworkAudio {
   private static let sampleRate: Double = 44_100
+  private static let variationCount = 3
   private var engine: AVAudioEngine?
   private var players: [AVAudioPlayerNode] = []
   private var nextVoice = 0
-  private var launchBuffer: AVAudioPCMBuffer?
-  private var burstBuffer: AVAudioPCMBuffer?
-  private var crackleBuffer: AVAudioPCMBuffer?
+  private var launchBuffers: [AVAudioPCMBuffer] = []
+  private var burstBuffers: [AVAudioPCMBuffer] = []
+  private var crackleBuffers: [AVAudioPCMBuffer] = []
+  private var launchVariant = 0
+  private var burstVariant = 0
+  private var crackleVariant = 0
+  private var lastLaunchAt: TimeInterval = 0
+  private var recentLaunchCount = 0
+  private var lastBurstAt: TimeInterval = 0
+  private var recentBurstCount = 0
   private var idleWorkItem: DispatchWorkItem?
 
   var volume: Float = 0.65 {
@@ -474,18 +934,39 @@ final class FireworkAudio {
     guard ensureEngine() else { return }
     guard !players.isEmpty else { return }
 
+    let now = CACurrentMediaTime()
     let buffer: AVAudioPCMBuffer?
-    let baseGain: Float
+    var baseGain: Float
+
     switch cue.kind {
     case .launch:
-      buffer = launchBuffer
-      baseGain = 0.42
+      // Prevent simultaneous multi-shot volleys from stacking harsh launch noise.
+      if now - lastLaunchAt < 0.09 {
+        recentLaunchCount += 1
+        if recentLaunchCount > 3 { return }
+      } else {
+        recentLaunchCount = 1
+      }
+      lastLaunchAt = now
+      buffer = launchBuffers[launchVariant % launchBuffers.count]
+      launchVariant += 1
+      baseGain = 0.26 / sqrt(Float(recentLaunchCount))
+
     case .burst:
-      buffer = burstBuffer
-      baseGain = 0.85
+      if now - lastBurstAt < 0.10 {
+        recentBurstCount += 1
+      } else {
+        recentBurstCount = 1
+      }
+      lastBurstAt = now
+      buffer = burstBuffers[burstVariant % burstBuffers.count]
+      burstVariant += 1
+      baseGain = 0.80 / pow(Float(recentBurstCount), 0.38)
+
     case .crackle:
-      buffer = crackleBuffer
-      baseGain = 0.48
+      buffer = crackleBuffers[crackleVariant % crackleBuffers.count]
+      crackleVariant += 1
+      baseGain = 0.32
     }
     guard let buffer else { return }
 
@@ -493,7 +974,7 @@ final class FireworkAudio {
     nextVoice += 1
     player.stop()
     player.pan = cue.pan
-    player.volume = min(1, baseGain * cue.intensity)
+    player.volume = min(0.92, baseGain * cue.intensity)
     player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
     if !player.isPlaying { player.play() }
     scheduleIdleStop()
@@ -512,19 +993,31 @@ final class FireworkAudio {
     idleWorkItem?.cancel()
     let item = DispatchWorkItem { [weak self] in self?.stop() }
     idleWorkItem = item
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: item)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: item)
   }
 
   private func ensureEngine() -> Bool {
     if let engine, engine.isRunning { return true }
     let format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: 2)!
-    if launchBuffer == nil { launchBuffer = Self.makeLaunchBuffer(format: format) }
-    if burstBuffer == nil { burstBuffer = Self.makeBurstBuffer(format: format) }
-    if crackleBuffer == nil { crackleBuffer = Self.makeCrackleBuffer(format: format) }
+    if launchBuffers.isEmpty {
+      launchBuffers = (0..<Self.variationCount).map {
+        Self.makeLaunchBuffer(format: format, variant: $0)
+      }
+    }
+    if burstBuffers.isEmpty {
+      burstBuffers = (0..<Self.variationCount).map {
+        Self.makeBurstBuffer(format: format, variant: $0)
+      }
+    }
+    if crackleBuffers.isEmpty {
+      crackleBuffers = (0..<Self.variationCount).map {
+        Self.makeCrackleBuffer(format: format, variant: $0)
+      }
+    }
 
     let newEngine = AVAudioEngine()
     var voices: [AVAudioPlayerNode] = []
-    for _ in 0..<8 {
+    for _ in 0..<14 {
       let node = AVAudioPlayerNode()
       newEngine.attach(node)
       newEngine.connect(node, to: newEngine.mainMixerNode, format: format)
@@ -542,82 +1035,165 @@ final class FireworkAudio {
     }
   }
 
-  static func makeLaunchBuffer(format: AVAudioFormat) -> AVAudioPCMBuffer {
-    let count = Int(sampleRate * 0.42)
+  /// Soft muffled air puff + silky breathy rising whoosh (no synthetic sine whistle).
+  static func makeLaunchBuffer(format: AVAudioFormat, variant: Int = 0) -> AVAudioPCMBuffer {
+    let duration = 0.44 + Double(variant) * 0.04
+    let count = Int(sampleRate * duration)
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
     buffer.frameLength = AVAudioFrameCount(count)
     let left = buffer.floatChannelData![0]
     let right = buffer.floatChannelData![1]
-    var state: UInt64 = 0x5EED_1A04
-    var lp: Float = 0
-    var hp: Float = 0
+
+    var sL: UInt64 = 0x5EED_1A04 &+ UInt64(variant) &* 0x9E37_79B9
+    var sR: UInt64 = 0x7A21_4C89 &+ UInt64(variant) &* 0x85EB_CA6B
+    var lp1L: Float = 0, lp2L: Float = 0, hpL: Float = 0, puffL: Float = 0
+    var lp1R: Float = 0, lp2R: Float = 0, hpR: Float = 0, puffR: Float = 0
+    let toneShift: Float = 0.90 + Float(variant) * 0.10
+
     for i in 0..<count {
       let t = Float(i) / Float(sampleRate)
-      let progress = Float(i) / Float(count)
-      let env = sin(progress * .pi) * pow(1 - progress, 0.45)
-      let white = nextNoise(&state)
-      let cutoff = 0.06 + 0.24 * progress
-      lp += (white - lp) * cutoff
-      hp += (lp - hp) * 0.03
-      let whistle = sin(2 * .pi * (560 + 820 * progress) * t) * 0.06 * env
-      let sample = ((lp - hp) * 0.42 * env + whistle)
-      left[i] = sample
-      right[i] = sample * 0.96
+      let p = Float(i) / Float(count)
+      // Gentle cosine bell envelope so ascent enters and leaves airily.
+      let rushEnv = pow(sin(p * .pi), 1.35) * pow(1 - p * 0.65, 0.7)
+      // Very soft distant mortar puff at liftoff (first ~70ms).
+      let puffAttack = min(1, t / 0.014)
+      let puffEnv = puffAttack * exp(-t * 28.0)
+
+      // Smooth 2-pole lowpass + gentle highpass for warm silky air texture.
+      let cutoff = (0.045 + 0.085 * sin(p * .pi * 0.85)) * toneShift
+
+      let nL = nextNoise(&sL)
+      lp1L += (nL - lp1L) * cutoff
+      lp2L += (lp1L - lp2L) * cutoff
+      hpL += (lp2L - hpL) * 0.018
+      puffL += (nL - puffL) * 0.022
+      let outL = (lp2L - hpL) * 0.85 * rushEnv + puffL * 1.15 * puffEnv
+
+      let nR = nextNoise(&sR)
+      lp1R += (nR - lp1R) * cutoff
+      lp2R += (lp1R - lp2R) * cutoff
+      hpR += (lp2R - hpR) * 0.018
+      puffR += (nR - puffR) * 0.022
+      let outR = (lp2R - hpR) * 0.85 * rushEnv + puffR * 1.15 * puffEnv
+
+      // Blend slightly for natural centered airiness with wide stereo halo.
+      left[i] = tanh((outL * 0.82 + outR * 0.18) * 1.1) * 0.52
+      right[i] = tanh((outR * 0.82 + outL * 0.18) * 1.1) * 0.52
     }
     return buffer
   }
 
-  static func makeBurstBuffer(format: AVAudioFormat) -> AVAudioPCMBuffer {
-    let count = Int(sampleRate * 0.95)
+  /// Balanced V1.5 burst: crisp warm punch + plush stereo night-sky tail.
+  static func makeBurstBuffer(format: AVAudioFormat, variant: Int = 0) -> AVAudioPCMBuffer {
+    let count = Int(sampleRate * 1.18)
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
     buffer.frameLength = AVAudioFrameCount(count)
     let left = buffer.floatChannelData![0]
     let right = buffer.floatChannelData![1]
-    var state: UInt64 = 0xB00B_7711
-    var low: Float = 0
-    var mid: Float = 0
+
+    var sL: UInt64 = 0xB00B_7711 &+ UInt64(variant) &* 0x517C_C1B7
+    var sR: UInt64 = 0xB00B_9933 &+ UInt64(variant) &* 0x2545_F491
+    var low1L: Float = 0, low2L: Float = 0, midL: Float = 0
+    var low1R: Float = 0, low2R: Float = 0, midR: Float = 0
     var phase: Float = 0
+
     for i in 0..<count {
       let t = Float(i) / Float(sampleRate)
-      let attack = min(1, t / 0.008)
-      let thumpEnv = attack * exp(-t * 7.8)
-      let freq = 34 + 84 * exp(-t * 14)
-      phase += 2 * .pi * freq / Float(sampleRate)
-      let sub = sin(phase) * thumpEnv * 0.62
+      let p = Float(i) / Float(count)
+      let rise = t < 0.013 ? 0.5 - 0.5 * cos(t / 0.013 * .pi) : 1.0
+      let endFade = p > 0.84 ? max(0, (1 - p) / 0.16) : 1.0
 
-      let n = nextNoise(&state)
-      low += (n - low) * 0.09
-      mid += (n - mid) * 0.28
-      let shock = low * attack * exp(-t * 4.4) * 0.72
-      let air = (mid - low) * attack * exp(-t * 6.8) * 0.34
-      let s = tanh((sub + shock + air) * 1.15) * 0.85
-      left[i] = s
-      right[i] = s * 0.98
+      // Softer, rounder low-end thump (~half of v1 punch).
+      let freq = 36 + 54 * exp(-t * 15)
+      phase += 2 * .pi * freq / Float(sampleRate)
+      let sub = sin(phase) * rise * exp(-t * 7.2) * 0.34
+
+      // Warm darkening shockwave + open-sky air bloom.
+      let lowCut: Float = 0.024 + 0.036 * exp(-t * 5.2)
+      let airCut: Float = 0.045 + 0.175 * exp(-t * 5.8)
+      let shockEnv = rise * exp(-t * 3.4) * endFade
+      let airEnv = rise * exp(-t * 5.1) * endFade
+      let tailEnv = rise * (1 - exp(-t * 14)) * exp(-t * 2.2) * endFade
+
+      let nL = nextNoise(&sL)
+      low1L += (nL - low1L) * lowCut
+      low2L += (low1L - low2L) * lowCut
+      midL += (nL - midL) * airCut
+      let rawL =
+        sub + low2L * 1.95 * shockEnv + (midL - low2L) * 0.56 * airEnv + low2L * 0.65 * tailEnv
+
+      let nR = nextNoise(&sR)
+      low1R += (nR - low1R) * lowCut
+      low2R += (low1R - low2R) * lowCut
+      midR += (nR - midR) * airCut
+      let rawR =
+        sub + low2R * 1.95 * shockEnv + (midR - low2R) * 0.56 * airEnv + low2R * 0.65 * tailEnv
+
+      let mono = (rawL + rawR) * 0.5
+      let width: Float = 0.16 + 0.42 * min(1, t * 2.6)
+      let mixL = mono + (rawL - mono) * width
+      let mixR = mono + (rawR - mono) * width
+      left[i] = tanh(mixL * 1.04) * 0.82
+      right[i] = tanh(mixR * 1.04) * 0.82
     }
     return buffer
   }
 
-  static func makeCrackleBuffer(format: AVAudioFormat) -> AVAudioPCMBuffer {
-    let count = Int(sampleRate * 0.58)
+  /// Delicate sparse starlight crackle grains (no harsh digital static spikes).
+  static func makeCrackleBuffer(format: AVAudioFormat, variant: Int = 0) -> AVAudioPCMBuffer {
+    let duration = 0.76 + Double(variant) * 0.06
+    let count = Int(sampleRate * duration)
     let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
     buffer.frameLength = AVAudioFrameCount(count)
     let left = buffer.floatChannelData![0]
     let right = buffer.floatChannelData![1]
-    var state: UInt64 = 0xC4AC_9921
-    var bp: Float = 0
-    var prev: Float = 0
+
     for i in 0..<count {
-      let progress = Float(i) / Float(count)
-      let env = sin(progress * .pi)
-      let r = abs(nextNoise(&state))
-      let pop: Float = r > 0.986 ? nextNoise(&state) * 1.35 : 0
-      let raw = pop + nextNoise(&state) * 0.04
-      bp += (raw - bp) * 0.45
-      let crisp = (bp - prev) * 0.9
-      prev = bp * 0.65
-      let s = tanh(crisp * env * 1.4) * 0.55
-      left[i] = s
-      right[i] = s * (i % 2 == 0 ? 0.92 : 1.0)
+      left[i] = 0
+      right[i] = 0
+    }
+
+    var state: UInt64 = 0xC4AC_9921 &+ UInt64(variant) &* 0x9E37_79B9
+    // Schedule 22 gentle, warm micro-pops distributed smoothly over time and stereo field.
+    let popCount = 22
+    for _ in 0..<popCount {
+      let u = abs(nextNoise(&state))
+      let start = Int(Float(count - 800) * (0.04 + 0.86 * u))
+      let len = 180 + Int(abs(nextNoise(&state)) * 220)  // ~4–9ms soft resonant grain
+      let amp: Float = 0.14 + abs(nextNoise(&state)) * 0.22
+      let pan: Float = nextNoise(&state) * 0.7
+      let gainL = amp * sqrt(max(0, 0.5 - pan * 0.5))
+      let gainR = amp * sqrt(max(0, 0.5 + pan * 0.5))
+      let cut: Float = 0.16 + abs(nextNoise(&state)) * 0.20
+
+      var lp: Float = 0
+      var hp: Float = 0
+      let end = min(count, start + len)
+      for i in start..<end {
+        let p = Float(i - start) / Float(max(1, len))
+        let env = sin(p * .pi) * pow(1 - p, 1.3)
+        let n = nextNoise(&state)
+        lp += (n - lp) * cut
+        hp += (lp - hp) * 0.08
+        let grain = (lp - hp) * env * 6.2
+        left[i] += grain * gainL
+        right[i] += grain * gainR
+      }
+    }
+
+    // Add a faint warm shimmering sizzle bed and soft-limit.
+    var bedL: Float = 0, bedR: Float = 0, hpL: Float = 0, hpR: Float = 0
+    for i in 0..<count {
+      let p = Float(i) / Float(count)
+      let env = sin(p * .pi) * pow(1 - p, 0.8)
+      let nL = nextNoise(&state)
+      let nR = nextNoise(&state)
+      bedL += (nL - bedL) * 0.16
+      hpL += (bedL - hpL) * 0.05
+      bedR += (nR - bedR) * 0.16
+      hpR += (bedR - hpR) * 0.05
+      left[i] = tanh((left[i] + (bedL - hpL) * 0.18 * env) * 1.15) * 0.58
+      right[i] = tanh((right[i] + (bedR - hpR) * 0.18 * env) * 1.15) * 0.58
     }
     return buffer
   }
@@ -638,9 +1214,9 @@ private struct FireworkTextures {
   let ring: SKTexture
 
   init() {
-    spark = Self.makeRadial(size: 64, coreStop: 0.28, midAlpha: 0.78)
-    glow = Self.makeRadial(size: 128, coreStop: 0.08, midAlpha: 0.30)
-    streak = Self.makeStreak(width: 72, height: 22)
+    spark = Self.makeRadial(size: 64, coreStop: 0.30, midAlpha: 0.82)
+    glow = Self.makeRadial(size: 128, coreStop: 0.08, midAlpha: 0.32)
+    streak = Self.makeStreak(width: 80, height: 24)
     ring = Self.makeRing(size: 128)
   }
 
@@ -670,16 +1246,15 @@ private struct FireworkTextures {
     let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
       guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
       let space = CGColorSpaceCreateDeviceRGB()
-      let head = CGPoint(x: rect.width * 0.78, y: rect.midY)
-      // Tapered luminous tail behind the hot spark head.
+      let head = CGPoint(x: rect.width * 0.80, y: rect.midY)
       let tailGrad = CGGradient(
         colorsSpace: space,
         colors: [
           NSColor(white: 1, alpha: 0).cgColor,
-          NSColor(white: 1, alpha: 0.62).cgColor,
-          NSColor(white: 1, alpha: 0.96).cgColor,
+          NSColor(white: 1, alpha: 0.68).cgColor,
+          NSColor(white: 1, alpha: 0.98).cgColor,
         ] as CFArray,
-        locations: [0, 0.58, 1])!
+        locations: [0, 0.56, 1])!
       ctx.saveGState()
       let path = CGMutablePath()
       path.move(to: CGPoint(x: 2, y: rect.midY))
@@ -706,7 +1281,7 @@ private struct FireworkTextures {
           as CFArray,
         locations: [0, 1])!
       ctx.drawRadialGradient(
-        headGrad, startCenter: head, startRadius: 0, endCenter: head, endRadius: rect.height * 0.48,
+        headGrad, startCenter: head, startRadius: 0, endCenter: head, endRadius: rect.height * 0.5,
         options: [])
       return true
     }
@@ -736,34 +1311,22 @@ private final class FireworkScene: SKScene {
   private var rocketPool: [SKSpriteNode] = []
   private var particlePool: [SKSpriteNode] = []
   private var flashPool: [SKSpriteNode] = []
-  private let chargeRing: SKSpriteNode
-  private let chargeCore: SKSpriteNode
+  private var chargeRingPool: [SKSpriteNode] = []
+  private var chargeCorePool: [SKSpriteNode] = []
   private var chargeOrigin: CGPoint?
   private var chargeStart: TimeInterval = 0
+  private var volleyPoints: [CGPoint] = []
+  private var volleyStart: TimeInterval?
 
+  var activePreset: FireworkPreset = .mixed
   var onAudioCue: ((FireworkAudioCue) -> Void)?
   var onIdle: (() -> Void)?
   var hasPendingWork = false
 
   override init(size: CGSize) {
-    chargeRing = SKSpriteNode(texture: textures.ring)
-    chargeCore = SKSpriteNode(texture: textures.spark)
     super.init(size: size)
     backgroundColor = .clear
     scaleMode = .resizeFill
-
-    chargeRing.isHidden = true
-    chargeRing.zPosition = 20
-    chargeRing.color = FireworkColor.honey.nsColor
-    chargeRing.colorBlendFactor = 1
-    addChild(chargeRing)
-
-    chargeCore.isHidden = true
-    chargeCore.zPosition = 21
-    chargeCore.color = FireworkColor.warmWhite.nsColor
-    chargeCore.colorBlendFactor = 1
-    chargeCore.size = CGSize(width: 14, height: 14)
-    addChild(chargeCore)
   }
 
   required init?(coder aDecoder: NSCoder) { nil }
@@ -782,16 +1345,35 @@ private final class FireworkScene: SKScene {
     guard chargeOrigin != nil else { return }
     let held = CACurrentMediaTime() - chargeStart
     chargeOrigin = nil
-    chargeRing.isHidden = true
-    chargeCore.isHidden = true
     let charge = FireworkSimulation.normalizedCharge(holdDuration: held)
     launch(at: point, charge: charge)
   }
 
+  func beginVolleyCharge() {
+    guard volleyStart == nil else { return }
+    volleyPoints = FireworkSimulation.volleyTargets(count: 7, bounds: size)
+    volleyStart = CACurrentMediaTime()
+  }
+
+  func releaseVolleyCharge() {
+    guard let start = volleyStart else { return }
+    let held = CACurrentMediaTime() - start
+    let points = volleyPoints
+    volleyStart = nil
+    volleyPoints.removeAll(keepingCapacity: false)
+    let charge = FireworkSimulation.normalizedCharge(holdDuration: held)
+    let count = min(points.count, FireworkSimulation.volleyCount(for: charge))
+    for i in 0..<count {
+      launch(at: points[i], charge: charge)
+    }
+  }
+
   func cancelCharge() {
     chargeOrigin = nil
-    chargeRing.isHidden = true
-    chargeCore.isHidden = true
+    volleyStart = nil
+    volleyPoints.removeAll(keepingCapacity: false)
+    hideTail(chargeRingPool, from: 0)
+    hideTail(chargeCorePool, from: 0)
   }
 
   func launch(
@@ -801,7 +1383,8 @@ private final class FireworkScene: SKScene {
     colors: (FireworkColor, FireworkColor)? = nil
   ) {
     let cue = simulation.launch(
-      target: point, bounds: size, charge: charge, style: style, colors: colors)
+      target: point, bounds: size, charge: charge, preset: activePreset,
+      style: style, colors: colors)
     onAudioCue?(cue)
   }
 
@@ -812,37 +1395,64 @@ private final class FireworkScene: SKScene {
     let cues = simulation.step(dt: dt, bounds: size)
     for cue in cues { onAudioCue?(cue) }
 
-    syncChargeRing(now: CACurrentMediaTime())
+    syncChargeRings(now: CACurrentMediaTime())
     syncFlashes()
     syncRockets()
     syncParticles()
 
-    if !simulation.isActive && chargeOrigin == nil && !hasPendingWork {
+    if !simulation.isActive && chargeOrigin == nil && volleyStart == nil && !hasPendingWork {
       onIdle?()
     }
   }
 
-  private func syncChargeRing(now: TimeInterval) {
-    guard let origin = chargeOrigin else {
-      chargeRing.isHidden = true
-      chargeCore.isHidden = true
-      return
+  private func syncChargeRings(now: TimeInterval) {
+    var active: [(CGPoint, CGFloat, TimeInterval)] = []
+    if let origin = chargeOrigin {
+      let held = now - chargeStart
+      if held >= 0.12 {
+        active.append((origin, FireworkSimulation.normalizedCharge(holdDuration: held), held))
+      }
     }
-    let held = now - chargeStart
-    guard held >= 0.12 else { return }
-    let charge = FireworkSimulation.normalizedCharge(holdDuration: held)
-    let pulse = 1 + 0.06 * sin(CGFloat(held) * 11)
-    let diameter = (28 + 56 * charge) * pulse
-    chargeRing.isHidden = false
-    chargeRing.position = origin
-    chargeRing.size = CGSize(width: diameter, height: diameter)
-    chargeRing.alpha = min(0.88, 0.35 + 0.55 * charge)
+    if let start = volleyStart {
+      let held = now - start
+      if held >= 0.12 {
+        let charge = FireworkSimulation.normalizedCharge(holdDuration: held)
+        let count = min(volleyPoints.count, FireworkSimulation.volleyCount(for: charge))
+        for i in 0..<count {
+          active.append((volleyPoints[i], charge, held + Double(i) * 0.18))
+        }
+      }
+    }
 
-    chargeCore.isHidden = false
-    chargeCore.position = origin
-    let coreSize = 10 + 16 * charge
-    chargeCore.size = CGSize(width: coreSize, height: coreSize)
-    chargeCore.alpha = 0.5 + 0.5 * charge
+    ensurePool(&chargeRingPool, count: active.count, texture: textures.ring, z: 20)
+    ensurePool(&chargeCorePool, count: active.count, texture: textures.spark, z: 21)
+    let ringColor =
+      activePreset == .hachi ? FireworkColor.hachiBlue.nsColor : FireworkColor.honey.nsColor
+
+    for (i, item) in active.enumerated() {
+      let (origin, charge, phase) = item
+      let pulse = 1 + 0.06 * sin(CGFloat(phase) * 11)
+      let diameter = (30 + 62 * charge) * pulse
+
+      let ring = chargeRingPool[i]
+      ring.isHidden = false
+      ring.position = origin
+      ring.size = CGSize(width: diameter, height: diameter)
+      ring.color = ringColor
+      ring.colorBlendFactor = 1
+      ring.alpha = min(0.90, 0.36 + 0.54 * charge)
+
+      let core = chargeCorePool[i]
+      core.isHidden = false
+      core.position = origin
+      let coreSize = 10 + 18 * charge
+      core.size = CGSize(width: coreSize, height: coreSize)
+      core.color = FireworkColor.warmWhite.nsColor
+      core.colorBlendFactor = 1
+      core.alpha = 0.55 + 0.45 * charge
+    }
+    hideTail(chargeRingPool, from: active.count)
+    hideTail(chargeCorePool, from: active.count)
   }
 
   private func syncFlashes() {
@@ -850,15 +1460,15 @@ private final class FireworkScene: SKScene {
     for (i, f) in simulation.flashes.enumerated() {
       let node = flashPool[i]
       let p = min(1, f.age / f.lifetime)
-      let ease = 1 - pow(1 - p, 2.6)
-      let diameter = f.maxRadius * (0.45 + 1.45 * ease)
+      let ease = 1 - pow(1 - p, 2.5)
+      let diameter = f.maxRadius * (0.45 + 1.55 * ease)
       node.isHidden = false
       node.position = CGPoint(x: f.x, y: f.y)
       node.size = CGSize(width: diameter, height: diameter)
       node.color = f.color.nsColor
-      node.colorBlendFactor = 0.82
-      node.blendMode = .alpha
-      node.alpha = pow(1 - p, 2.1) * 0.44
+      node.colorBlendFactor = f.additive ? 0.65 : 0.85
+      node.blendMode = f.additive ? .add : .alpha
+      node.alpha = pow(1 - p, 2.0) * (f.additive ? 0.62 : 0.44)
     }
     hideTail(flashPool, from: simulation.flashes.count)
   }
@@ -869,12 +1479,12 @@ private final class FireworkScene: SKScene {
       let node = rocketPool[i]
       node.isHidden = false
       node.position = CGPoint(x: r.x, y: r.y)
-      let len = 24 + 14 * r.charge
-      node.size = CGSize(width: len, height: 8 + 3 * r.charge)
+      let len = 28 + 16 * r.charge
+      node.size = CGSize(width: len, height: 9 + 3.5 * r.charge)
       node.zRotation = atan2(r.vy, r.vx)
-      node.color = FireworkColor.warmWhite.nsColor
-      node.colorBlendFactor = 0.5
-      node.alpha = 0.96
+      node.color = r.style == .hachi ? FireworkColor.sky.nsColor : FireworkColor.warmWhite.nsColor
+      node.colorBlendFactor = 0.55
+      node.alpha = 0.98
     }
     hideTail(rocketPool, from: simulation.rockets.count)
   }
@@ -885,36 +1495,46 @@ private final class FireworkScene: SKScene {
       let node = particlePool[i]
       let t = min(1, p.age / p.lifetime)
       let fade: CGFloat
-      if t < 0.08 {
-        fade = t / 0.08
+      if t < 0.07 {
+        fade = t / 0.07
+      } else if p.kind == .shaped {
+        // Hold bright shape through peak, then dissolve gently in the final 35%.
+        fade = t < 0.64 ? 1.0 : pow(1 - (t - 0.64) / 0.36, 1.4)
       } else {
-        fade = pow(1 - (t - 0.08) / 0.92, 1.55)
+        fade = pow(1 - (t - 0.07) / 0.93, 1.50)
       }
-      // Natural ember shimmer in the final third of life.
-      let shimmer: CGFloat =
-        t > 0.58
-        ? (0.64 + 0.36 * sin(p.age * p.flickerSpeed + p.flickerPhase))
-        : 1.0
+
+      let shimmer: CGFloat
+      if p.kind == .strobe {
+        let wave = sin(p.age * p.flickerSpeed + p.flickerPhase)
+        shimmer = t > 0.32 ? (wave > 0.1 ? 1.0 : 0.22) : 1.0
+      } else if p.kind == .shaped {
+        shimmer = t > 0.55 ? (0.72 + 0.28 * sin(p.age * p.flickerSpeed + p.flickerPhase)) : 1.0
+      } else {
+        shimmer = t > 0.55 ? (0.62 + 0.38 * sin(p.age * p.flickerSpeed + p.flickerPhase)) : 1.0
+      }
+
       let alpha = max(0, min(1, fade * shimmer))
+      let displayColor = p.endColor.map { p.color.blended(to: $0, fraction: pow(t, 1.2)) } ?? p.color
 
       node.isHidden = false
       node.position = CGPoint(x: p.x, y: p.y)
-      node.color = p.color.nsColor
-      // Hot incandescent center early, saturated tint as the star cools.
-      node.colorBlendFactor = min(0.95, 0.28 + 0.72 * t)
+      node.color = displayColor.nsColor
+      node.colorBlendFactor = p.kind == .shaped ? 0.94 : min(0.96, 0.22 + 0.74 * t)
       node.alpha = alpha
-      node.blendMode = .alpha
+      node.blendMode = p.kind == .strobe ? .add : .alpha
 
-      if p.kind == .streak {
+      if p.kind == .streak || p.kind == .subBurst {
         if node.texture !== textures.streak { node.texture = textures.streak }
         let speed = hypot(p.vx, p.vy)
-        let length = max(p.baseSize * 1.15, min(p.baseSize * 3.6, speed * 0.14))
-        let thickness = max(3, p.baseSize * (0.48 + 0.35 * (1 - t)))
+        let length = max(p.baseSize * 1.25, min(p.baseSize * 4.0, speed * 0.16))
+        let thickness = max(3.2, p.baseSize * (0.48 + 0.36 * (1 - t)))
         node.size = CGSize(width: length, height: thickness)
         node.zRotation = atan2(p.vy, p.vx)
       } else {
         if node.texture !== textures.spark { node.texture = textures.spark }
-        let s = max(2, p.baseSize * (0.55 + 0.55 * (1 - t)))
+        let scaleFactor: CGFloat = p.kind == .shaped ? (0.88 + 0.22 * (1 - t)) : (0.58 + 0.56 * (1 - t))
+        let s = max(2.4, p.baseSize * scaleFactor)
         node.size = CGSize(width: s, height: s)
         node.zRotation = 0
       }
@@ -945,8 +1565,11 @@ private final class FireworkSKView: SKView {
   var onBeginCharge: ((CGPoint) -> Void)?
   var onUpdateCharge: ((CGPoint) -> Void)?
   var onReleaseCharge: ((CGPoint) -> Void)?
+  var onBeginVolley: (() -> Void)?
+  var onReleaseVolley: (() -> Void)?
   var onEscape: (() -> Void)?
   var onToggleMute: (() -> Void)?
+  var onSelectPreset: ((FireworkPreset) -> Void)?
 
   override var acceptsFirstResponder: Bool { interactive }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { interactive }
@@ -978,9 +1601,24 @@ private final class FireworkSKView: SKView {
       onEscape?()
       return
     }
-    if event.charactersIgnoringModifiers?.lowercased() == "m" {
+    if event.keyCode == 49 {
+      if !event.isARepeat { onBeginVolley?() }
+      return
+    }
+    guard let key = event.charactersIgnoringModifiers?.lowercased() else { return }
+    if key == "m" {
       onToggleMute?()
       return
+    }
+    if let digit = Int(key), digit >= 1 && digit <= FireworkPreset.allCases.count {
+      onSelectPreset?(FireworkPreset.allCases[digit - 1])
+    }
+  }
+
+  override func keyUp(with event: NSEvent) {
+    guard interactive else { return }
+    if event.keyCode == 49 {
+      onReleaseVolley?()
     }
   }
 }
@@ -1007,39 +1645,123 @@ private final class FireworkOverlayWindow: NSWindow {
   override var canBecomeMain: Bool { allowsKey }
 }
 
-// MARK: - Subtle Free Mode Hint Pill
+// MARK: - Free Mode Top Floating Style Bar
 
-private final class HintPillView: NSVisualEffectView {
-  private let label = NSTextField(labelWithString: "")
+private final class StyleBarView: NSVisualEffectView {
+  private var buttons: [FireworkPreset: NSButton] = [:]
+  private let hintLabel = NSTextField(labelWithString: "")
+  private var trackingArea: NSTrackingArea?
+  var onSelect: ((FireworkPreset) -> Void)?
+  var onHoverChanged: ((Bool) -> Void)?
 
-  init(text: String) {
+  init(selected: FireworkPreset, hint: String) {
     super.init(frame: .zero)
     material = .hudWindow
     blendingMode = .withinWindow
     state = .active
     wantsLayer = true
-    layer?.cornerRadius = 15
+    layer?.cornerRadius = 17
     layer?.masksToBounds = true
     layer?.borderWidth = 0.75
     layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
 
-    label.stringValue = text
-    label.font = .systemFont(ofSize: 12.5, weight: .medium)
-    label.textColor = .white.withAlphaComponent(0.92)
-    label.translatesAutoresizingMaskIntoConstraints = false
-    addSubview(label)
+    let stack = NSStackView()
+    stack.orientation = .horizontal
+    stack.alignment = .centerY
+    stack.spacing = 4
+    stack.translatesAutoresizingMaskIntoConstraints = false
+
+    for (index, preset) in FireworkPreset.allCases.enumerated() {
+      let btn = NSButton(title: preset.shortName, target: self, action: #selector(tapped(_:)))
+      btn.tag = index
+      btn.isBordered = false
+      btn.refusesFirstResponder = true
+      btn.font = .systemFont(ofSize: 12, weight: .medium)
+      btn.wantsLayer = true
+      btn.layer?.cornerRadius = 11
+      btn.layer?.masksToBounds = true
+      btn.setContentHuggingPriority(.required, for: .horizontal)
+      btn.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([
+        btn.heightAnchor.constraint(equalToConstant: 24),
+        btn.widthAnchor.constraint(greaterThanOrEqualToConstant: 42),
+      ])
+      buttons[preset] = btn
+      stack.addArrangedSubview(btn)
+    }
+
+    let sep = NSBox()
+    sep.boxType = .separator
+    sep.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-      label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-      label.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-      label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+      sep.widthAnchor.constraint(equalToConstant: 1),
+      sep.heightAnchor.constraint(equalToConstant: 13),
     ])
+    stack.addArrangedSubview(sep)
+    stack.setCustomSpacing(8, after: sep)
+
+    hintLabel.stringValue = hint
+    hintLabel.font = .systemFont(ofSize: 11.5, weight: .regular)
+    hintLabel.textColor = .white.withAlphaComponent(0.74)
+    stack.addArrangedSubview(hintLabel)
+
+    addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+    ])
+
+    update(selected: selected, hint: hint)
   }
 
   required init?(coder: NSCoder) { nil }
 
-  func update(text: String) {
-    label.stringValue = text
+  // Swallow clicks on the bar itself so clicking between pills never fires a rocket behind it.
+  override func mouseDown(with event: NSEvent) {}
+  override func mouseUp(with event: NSEvent) {}
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let trackingArea { removeTrackingArea(trackingArea) }
+    let area = NSTrackingArea(
+      rect: bounds.insetBy(dx: -16, dy: -16),
+      options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+    addTrackingArea(area)
+    trackingArea = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    onHoverChanged?(true)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    onHoverChanged?(false)
+  }
+
+  @objc private func tapped(_ sender: NSButton) {
+    let presets = FireworkPreset.allCases
+    guard sender.tag >= 0 && sender.tag < presets.count else { return }
+    onSelect?(presets[sender.tag])
+  }
+
+  func update(selected: FireworkPreset, hint: String) {
+    hintLabel.stringValue = hint
+    for (preset, btn) in buttons {
+      let active = preset == selected
+      let accent =
+        preset == .hachi
+        ? FireworkColor.hachiBlue.nsColor.withAlphaComponent(0.36)
+        : FireworkColor.honey.nsColor.withAlphaComponent(0.32)
+      btn.layer?.backgroundColor = active ? accent.cgColor : NSColor.clear.cgColor
+      btn.attributedTitle = NSAttributedString(
+        string: preset.shortName,
+        attributes: [
+          .font: NSFont.systemFont(ofSize: 12, weight: active ? .semibold : .medium),
+          .foregroundColor: NSColor.white.withAlphaComponent(active ? 0.98 : 0.72),
+        ])
+    }
   }
 }
 
@@ -1052,27 +1774,41 @@ private final class HintPillView: NSVisualEffectView {
     let window: FireworkOverlayWindow
     let view: FireworkSKView
     let scene: FireworkScene
-    var hint: HintPillView?
+    var bar: StyleBarView?
   }
 
   private(set) var mode: Mode = .idle
+  private(set) var preset: FireworkPreset
   var isFreeMode: Bool { mode == .free }
   var activeWindowCount: Int { surfaces.count }
+  var onPresetChanged: ((FireworkPreset) -> Void)?
 
   private var surfaces: [Surface] = []
   private let audio = FireworkAudio()
   private var previousApp: NSRunningApplication?
   private var scheduledWork: [DispatchWorkItem] = []
-  private var hintFadeWork: DispatchWorkItem?
+  private var barFadeWork: DispatchWorkItem?
+  private var barHovered = false
   private var drainDeadlineWork: DispatchWorkItem?
   private var observers: [NSObjectProtocol] = []
 
-  init(volume: Double) {
+  init(volume: Double, preset: FireworkPreset = .mixed) {
+    self.preset = preset
     audio.volume = Float(volume)
   }
 
   func setVolume(_ volume: Double) {
     audio.volume = Float(volume)
+    refreshStyleBar(reveal: false)
+  }
+
+  func setPreset(_ next: FireworkPreset, notify: Bool = false) {
+    preset = next
+    for surface in surfaces {
+      surface.scene.activePreset = next
+    }
+    if notify { onPresetChanged?(next) }
+    refreshStyleBar(reveal: true)
   }
 
   func enterFreeMode() {
@@ -1085,6 +1821,7 @@ private final class HintPillView: NSVisualEffectView {
 
     mode = .free
     audio.muted = false
+    barHovered = false
     let mouse = NSEvent.mouseLocation
     var primaryIndex = 0
     for (index, screen) in screens.enumerated() {
@@ -1092,8 +1829,8 @@ private final class HintPillView: NSVisualEffectView {
       surfaces.append(makeSurface(screen: screen, interactive: true))
     }
 
-    attachHint(to: &surfaces[primaryIndex], text: hintText())
-    scheduleHintFade(after: 3.4)
+    attachStyleBar(to: &surfaces[primaryIndex])
+    scheduleBarFade(after: 3.6)
 
     NSApp.activate(ignoringOtherApps: true)
     for (index, surface) in surfaces.enumerated() {
@@ -1114,8 +1851,9 @@ private final class HintPillView: NSVisualEffectView {
   func exitFreeMode(restoreFocus: Bool = true) {
     guard mode == .free else { return }
     removeObservers()
-    hintFadeWork?.cancel()
-    hintFadeWork = nil
+    barFadeWork?.cancel()
+    barFadeWork = nil
+    barHovered = false
 
     for surface in surfaces {
       surface.view.interactive = false
@@ -1123,10 +1861,10 @@ private final class HintPillView: NSVisualEffectView {
       surface.scene.hasPendingWork = false
       surface.window.allowsKey = false
       surface.window.ignoresMouseEvents = true
-      if let hint = surface.hint {
+      if let bar = surface.bar {
         NSAnimationContext.runAnimationGroup { ctx in
           ctx.duration = 0.16
-          hint.animator().alphaValue = 0
+          bar.animator().alphaValue = 0
         }
       }
     }
@@ -1145,7 +1883,7 @@ private final class HintPillView: NSVisualEffectView {
     appToRestore?.activate()
     let cap = DispatchWorkItem { [weak self] in self?.stopImmediately() }
     drainDeadlineWork = cap
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: cap)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: cap)
   }
 
   /// Launches a non-intrusive click-through celebratory salvo on the active screen.
@@ -1169,7 +1907,6 @@ private final class HintPillView: NSVisualEffectView {
     mode = .celebration
     audio.muted = false
     let surface = makeSurface(screen: screen, interactive: false)
-    surface.scene.hasPendingWork = true
     surfaces = [surface]
     scheduleSalvo(on: surface.scene)
     surface.window.orderFrontRegardless()
@@ -1181,8 +1918,9 @@ private final class HintPillView: NSVisualEffectView {
     previousApp = nil
     for item in scheduledWork { item.cancel() }
     scheduledWork.removeAll(keepingCapacity: false)
-    hintFadeWork?.cancel()
-    hintFadeWork = nil
+    barFadeWork?.cancel()
+    barFadeWork = nil
+    barHovered = false
     drainDeadlineWork?.cancel()
     drainDeadlineWork = nil
 
@@ -1209,6 +1947,7 @@ private final class HintPillView: NSVisualEffectView {
     view.interactive = interactive
 
     let scene = FireworkScene(size: screen.frame.size)
+    scene.activePreset = preset
     scene.hasPendingWork = true
     scene.onAudioCue = { [weak self] cue in self?.audio.play(cue) }
     scene.onIdle = { [weak self] in self?.checkIdleTeardown() }
@@ -1216,69 +1955,90 @@ private final class HintPillView: NSVisualEffectView {
     view.onBeginCharge = { [weak scene] point in scene?.beginCharge(at: point) }
     view.onUpdateCharge = { [weak scene] point in scene?.updateCharge(to: point) }
     view.onReleaseCharge = { [weak scene] point in scene?.releaseCharge(at: point) }
+    view.onBeginVolley = { [weak scene] in scene?.beginVolleyCharge() }
+    view.onReleaseVolley = { [weak scene] in scene?.releaseVolleyCharge() }
     view.onEscape = { [weak self] in self?.exitFreeMode() }
     view.onToggleMute = { [weak self] in self?.toggleMute() }
+    view.onSelectPreset = { [weak self] chosen in self?.setPreset(chosen, notify: true) }
 
     view.presentScene(scene)
     window.contentView = view
-    return Surface(window: window, view: view, scene: scene, hint: nil)
+    return Surface(window: window, view: view, scene: scene, bar: nil)
   }
 
-  private func attachHint(to surface: inout Surface, text: String) {
-    let pill = HintPillView(text: text)
-    pill.translatesAutoresizingMaskIntoConstraints = false
-    pill.alphaValue = 0
-    surface.view.addSubview(pill)
+  private func attachStyleBar(to surface: inout Surface) {
+    let bar = StyleBarView(selected: preset, hint: barHintText())
+    bar.translatesAutoresizingMaskIntoConstraints = false
+    bar.alphaValue = 0
+    bar.onSelect = { [weak self] chosen in self?.setPreset(chosen, notify: true) }
+    bar.onHoverChanged = { [weak self] hovering in
+      guard let self, self.mode == .free else { return }
+      self.barHovered = hovering
+      if hovering {
+        self.barFadeWork?.cancel()
+        self.setBarAlpha(1.0, duration: 0.16)
+      } else {
+        self.scheduleBarFade(after: 1.8)
+      }
+    }
+    surface.view.addSubview(bar)
     NSLayoutConstraint.activate([
-      pill.centerXAnchor.constraint(equalTo: surface.view.centerXAnchor),
-      pill.topAnchor.constraint(equalTo: surface.view.topAnchor, constant: 48),
+      bar.centerXAnchor.constraint(equalTo: surface.view.centerXAnchor),
+      bar.topAnchor.constraint(equalTo: surface.view.topAnchor, constant: 44),
     ])
     NSAnimationContext.runAnimationGroup { ctx in
       ctx.duration = 0.22
-      pill.animator().alphaValue = 1
+      bar.animator().alphaValue = 1
     }
-    surface.hint = pill
+    surface.bar = bar
   }
 
-  private func hintText() -> String {
+  private func barHintText() -> String {
     let soundState = audio.isAudible ? "M 静音" : "M 已静音"
-    return "点击放烟花 · 长按蓄力 · \(soundState) · Esc 退出"
+    return "长按蓄力 · 空格齐射 · 1–6 样式 · \(soundState) · Esc 退出"
   }
 
-  private func scheduleHintFade(after delay: TimeInterval) {
-    hintFadeWork?.cancel()
-    let work = DispatchWorkItem { [weak self] in
-      guard let self, self.mode == .free else { return }
-      for surface in self.surfaces {
-        guard let hint = surface.hint else { continue }
-        NSAnimationContext.runAnimationGroup { ctx in
-          ctx.duration = 0.65
-          hint.animator().alphaValue = 0.0
-        }
+  private func setBarAlpha(_ alpha: CGFloat, duration: TimeInterval) {
+    for surface in surfaces {
+      guard let bar = surface.bar else { continue }
+      NSAnimationContext.runAnimationGroup { ctx in
+        ctx.duration = duration
+        bar.animator().alphaValue = alpha
       }
     }
-    hintFadeWork = work
+  }
+
+  private func scheduleBarFade(after delay: TimeInterval) {
+    barFadeWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.mode == .free, !self.barHovered else { return }
+      self.setBarAlpha(0.16, duration: 0.55)
+    }
+    barFadeWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func refreshStyleBar(reveal: Bool) {
+    guard mode == .free else { return }
+    let hint = barHintText()
+    for surface in surfaces {
+      surface.bar?.update(selected: preset, hint: hint)
+    }
+    if reveal {
+      setBarAlpha(1.0, duration: 0.14)
+      if !barHovered { scheduleBarFade(after: 2.2) }
+    }
   }
 
   private func toggleMute() {
     guard mode == .free else { return }
     audio.muted.toggle()
-    let text = hintText()
-    for surface in surfaces {
-      guard let hint = surface.hint else { continue }
-      hint.update(text: text)
-      NSAnimationContext.runAnimationGroup { ctx in
-        ctx.duration = 0.14
-        hint.animator().alphaValue = 1
-      }
-    }
-    scheduleHintFade(after: 1.8)
+    refreshStyleBar(reveal: true)
   }
 
   private func scheduleSalvo(on scene: FireworkScene) {
     scene.hasPendingWork = true
-    let shots = FireworkSimulation.celebrationSalvo
+    let shots = FireworkSimulation.celebrationSalvo(for: preset)
     for (index, shot) in shots.enumerated() {
       let fire: () -> Void = { [weak self, weak scene] in
         guard let self, let scene, self.mode == .celebration || self.mode == .free else { return }
