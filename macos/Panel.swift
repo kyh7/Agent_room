@@ -126,6 +126,7 @@ struct Panel: View {
   @Environment(\.accessibilityReduceMotion) var reduce
   @State private var hoveredKeystrokeDay: String?
   @State private var keystrokeHover = false
+  @State private var avatarPickerOpen = false
   let honey = Color(red: 1, green: 0.80, blue: 0.48)
   let indigo = Color(red: 0.30, green: 0.38, blue: 0.63)
   var room: Room? { model.room }
@@ -188,6 +189,7 @@ struct Panel: View {
       HStack(spacing: model.page == "prefs" ? 10 : nil) {
         if model.page != "main" {
           Button {
+            avatarPickerOpen = false
             model.page = "main"
           } label: {
             Image(systemName: "chevron.left").frame(
@@ -671,40 +673,82 @@ struct Panel: View {
   }
 
   private var avatarPicker: some View {
-    VStack(spacing: 9) {
-      HStack {
-        Text("菜单栏形象").fontWeight(.medium)
-        Spacer()
-        Text("仅更换图标").font(.caption).foregroundStyle(.secondary)
-      }.padding(.horizontal, 9)
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-        ForEach(Self.avatarPreviews, id: \.0) { avatar, image in
-          let selected = avatar == model.avatar
-          Button {
-            model.avatar = avatar
-          } label: {
-            VStack(spacing: 4) {
-              Image(nsImage: image).renderingMode(.template)
-              Text(avatar.name).font(.caption).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity).frame(height: 50)
-            .background(
-              RoundedRectangle(cornerRadius: 9)
-                .fill(selected ? Color.accentColor.opacity(0.19) : Color.primary.opacity(0.06))
-            )
-            .overlay {
-              if selected {
-                RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 1.5)
-              }
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel(avatar.name)
-          .accessibilityAddTraits(selected ? .isSelected : [])
+    let currentImage = Self.avatarPreviews.first { $0.0 == model.avatar }?.1
+    return VStack(spacing: 6) {
+      Button {
+        withAnimation(reduce ? nil : .easeInOut(duration: 0.18)) {
+          avatarPickerOpen.toggle()
         }
-      }.padding(.horizontal, 4)
-    }.padding(.vertical, 6)
+      } label: {
+        HStack(spacing: 8) {
+          rowLabel("face.smiling", "菜单栏形象")
+          if let currentImage {
+            Image(nsImage: currentImage)
+              .renderingMode(.template)
+              .scaleEffect(0.84)
+              .frame(height: 18)
+              .foregroundStyle(.primary)
+              .accessibilityHidden(true)
+          }
+          Text(model.avatar.name)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Image(systemName: "chevron.right")
+            .font(.caption2.bold())
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(avatarPickerOpen ? 90 : 0))
+        }
+      }
+      .buttonStyle(Hover())
+      .accessibilityValue(model.avatar.name)
+      .accessibilityHint(avatarPickerOpen ? "收起形象列表" : "展开全部形象")
+
+      if avatarPickerOpen {
+        VStack(spacing: 6) {
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(Self.avatarPreviews, id: \.0) { avatar, image in
+              let selected = avatar == model.avatar
+              Button {
+                model.avatar = avatar
+              } label: {
+                VStack(spacing: 4) {
+                  Image(nsImage: image).renderingMode(.template)
+                  Text(avatar.name).font(.caption).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity).frame(height: 50)
+                .background(
+                  RoundedRectangle(cornerRadius: 9)
+                    .fill(selected ? Color.accentColor.opacity(0.19) : Color.primary.opacity(0.06))
+                )
+                .overlay {
+                  if selected {
+                    RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 1.5)
+                  }
+                }
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(avatar.name)
+              .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+          }
+          Text("仅更换菜单栏图标")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(7)
+        .background(
+          RoundedRectangle(cornerRadius: 11)
+            .fill(Color.primary.opacity(0.045))
+            .overlay(
+              RoundedRectangle(cornerRadius: 11).strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+            )
+        )
+        .padding(.horizontal, 4)
+        .padding(.bottom, 3)
+      }
+    }
   }
 
   var preferences: some View {
@@ -724,6 +768,9 @@ struct Panel: View {
         Picker("烟花样式", selection: $model.fireworkStyle) {
           Text("随机混放").tag("mixed")
           Text("小八轮廓").tag("hachi")
+          Text("吉伊轮廓").tag("chiikawa")
+          Text("乌萨奇轮廓").tag("usagi")
+          Text("自嘲熊轮廓").tag("jokebear")
           Text("彩虹千轮").tag("rainbow")
           Text("鎏金锦冠").tag("brocade")
           Text("子母花束").tag("crossette")

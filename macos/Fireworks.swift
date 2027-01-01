@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import AudioToolbox
 import SpriteKit
 
 // MARK: - Presets, Colors & Pure Simulation
@@ -7,6 +8,9 @@ import SpriteKit
 enum FireworkPreset: String, CaseIterable {
   case mixed
   case hachi
+  case chiikawa
+  case usagi
+  case jokebear
   case rainbow
   case brocade
   case crossette
@@ -16,6 +20,9 @@ enum FireworkPreset: String, CaseIterable {
     switch self {
     case .mixed: return "随机混放"
     case .hachi: return "小八轮廓"
+    case .chiikawa: return "吉伊轮廓"
+    case .usagi: return "乌萨奇轮廓"
+    case .jokebear: return "自嘲熊轮廓"
     case .rainbow: return "彩虹千轮"
     case .brocade: return "鎏金锦冠"
     case .crossette: return "子母花束"
@@ -27,6 +34,9 @@ enum FireworkPreset: String, CaseIterable {
     switch self {
     case .mixed: return "随机"
     case .hachi: return "小八"
+    case .chiikawa: return "吉伊"
+    case .usagi: return "乌萨奇"
+    case .jokebear: return "自嘲熊"
     case .rainbow: return "彩虹"
     case .brocade: return "锦冠"
     case .crossette: return "子母"
@@ -38,20 +48,53 @@ enum FireworkPreset: String, CaseIterable {
     switch self {
     case .mixed: return nil
     case .hachi: return .hachi
+    case .chiikawa: return .chiikawa
+    case .usagi: return .usagi
+    case .jokebear: return .jokebear
     case .rainbow: return .rainbow
     case .brocade: return .brocade
     case .crossette: return .crossette
     case .saturn: return .saturn
     }
   }
+
+  var accentColor: FireworkColor {
+    switch self {
+    case .hachi: return .hachiBlue
+    case .chiikawa: return .blush
+    case .usagi: return .usagiCream
+    case .jokebear: return .warmWhite
+    default: return .honey
+    }
+  }
 }
 
 enum FireworkShellStyle: CaseIterable {
   case hachi
+  case chiikawa
+  case usagi
+  case jokebear
   case rainbow
   case brocade
   case crossette
   case saturn
+
+  var isCharacter: Bool {
+    switch self {
+    case .hachi, .chiikawa, .usagi, .jokebear: return true
+    default: return false
+    }
+  }
+
+  var characterColors: (FireworkColor, FireworkColor)? {
+    switch self {
+    case .hachi: return (.hachiBlue, .warmWhite)
+    case .chiikawa: return (.warmWhite, .blush)
+    case .usagi: return (.usagiCream, .blush)
+    case .jokebear: return (.warmWhite, .blush)
+    default: return nil
+    }
+  }
 }
 
 struct FireworkColor: Equatable {
@@ -76,6 +119,7 @@ struct FireworkColor: Equatable {
   static let rose = FireworkColor(r: 1.00, g: 0.54, b: 0.84)
   static let mint = FireworkColor(r: 0.30, g: 0.98, b: 0.80)
   static let hachiBlue = FireworkColor(r: 0.36, g: 0.75, b: 1.00)
+  static let usagiCream = FireworkColor(r: 1.00, g: 0.90, b: 0.56)
   static let sky = FireworkColor(r: 0.50, g: 0.82, b: 1.00)
   static let lavender = FireworkColor(r: 0.83, g: 0.54, b: 1.00)
   static let champagne = FireworkColor(r: 1.00, g: 0.96, b: 0.84)
@@ -94,7 +138,7 @@ struct FireworkColor: Equatable {
   ]
 }
 
-// MARK: - Hachiware Silhouette Pattern (sampled from MenuAvatar.hachi geometry)
+// MARK: - Character Silhouette Patterns (Hachi, Chiikawa, Usagi, Joke Bear)
 
 struct ShapedDot {
   let nx, ny: CGFloat
@@ -102,20 +146,18 @@ struct ShapedDot {
   let sizeScale: CGFloat
 }
 
-enum HachiPattern {
-  // Exact MenuAvatar.hachi coordinate space: x in [-9.65, 9.65], y (down) in [2.3, 19.0].
-  private static func map(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat) {
-    (x / 9.6, (11.1 - y) / 9.6)
-  }
-
+enum CharacterPattern {
   private static func sampleCubic(
     _ p0: (CGFloat, CGFloat), _ c1: (CGFloat, CGFloat), _ c2: (CGFloat, CGFloat),
-    _ p1: (CGFloat, CGFloat), steps: Int, colorFor: (CGFloat, CGFloat) -> FireworkColor,
+    _ p1: (CGFloat, CGFloat), steps: Int, includeEnd: Bool = false,
+    map: (CGFloat, CGFloat) -> (CGFloat, CGFloat),
+    colorFor: (CGFloat, CGFloat) -> FireworkColor,
     size: CGFloat = 1.0
   ) -> [ShapedDot] {
+    let total = includeEnd ? steps + 1 : steps
     var out: [ShapedDot] = []
-    out.reserveCapacity(steps)
-    for i in 0..<steps {
+    out.reserveCapacity(total)
+    for i in 0..<total {
       let t = CGFloat(i) / CGFloat(steps)
       let u = 1 - t
       let x =
@@ -130,7 +172,9 @@ enum HachiPattern {
 
   private static func sampleQuad(
     _ p0: (CGFloat, CGFloat), _ c: (CGFloat, CGFloat), _ p1: (CGFloat, CGFloat),
-    steps: Int, includeEnd: Bool = false, color: FireworkColor, size: CGFloat = 1.0
+    steps: Int, includeEnd: Bool = false,
+    map: (CGFloat, CGFloat) -> (CGFloat, CGFloat),
+    color: FireworkColor, size: CGFloat = 1.0
   ) -> [ShapedDot] {
     let total = includeEnd ? steps + 1 : steps
     var out: [ShapedDot] = []
@@ -146,84 +190,294 @@ enum HachiPattern {
     return out
   }
 
-  static let dots: [ShapedDot] = {
+  private static func addSparkleEyes(
+    to list: inout [ShapedDot], x: CGFloat, y: CGFloat, gleamColor: FireworkColor,
+    map: (CGFloat, CGFloat) -> (CGFloat, CGFloat)
+  ) {
+    for side in [-1.0, 1.0] as [CGFloat] {
+      let cx = x * side
+      let (topX, topY) = map(cx - 0.14 * side, y - 0.24)
+      let (midX, midY) = map(cx, y + 0.04)
+      let (lowLX, lowLY) = map(cx - 0.30, y + 0.34)
+      let (lowRX, lowRY) = map(cx + 0.30, y + 0.34)
+      list.append(ShapedDot(nx: topX, ny: topY, color: .warmWhite, sizeScale: 1.38))
+      list.append(ShapedDot(nx: midX, ny: midY, color: .warmWhite, sizeScale: 1.12))
+      list.append(ShapedDot(nx: lowLX, ny: lowLY, color: gleamColor, sizeScale: 0.82))
+      list.append(ShapedDot(nx: lowRX, ny: lowRY, color: gleamColor, sizeScale: 0.82))
+    }
+  }
+
+  static func dots(for style: FireworkShellStyle) -> [ShapedDot] {
+    switch style {
+    case .hachi: return hachi
+    case .chiikawa: return chiikawa
+    case .usagi: return usagi
+    case .jokebear: return jokebear
+    default: return hachi
+    }
+  }
+
+  // 1. 小八 (Hachiware) — exact MenuAvatar.hachi geometry.
+  static let hachi: [ShapedDot] = {
+    let map: (CGFloat, CGFloat) -> (CGFloat, CGFloat) = { ($0 / 9.6, (11.1 - $1) / 9.6) }
     var list: [ShapedDot] = []
     let rimColor: (CGFloat, CGFloat) -> FireworkColor = { _, y in
       y < 8.1 ? .hachiBlue : .warmWhite
     }
 
-    // 1. Round mochi head + plump cat ears (clockwise from chin, matching MenuAvatar.hachi).
     list += sampleCubic(
-      (0, 19.0), (6.25, 19.0), (9.9, 16.5), (9.65, 12.6), steps: 11, colorFor: rimColor)
+      (0, 19.0), (6.25, 19.0), (9.9, 16.5), (9.65, 12.6), steps: 11, map: map, colorFor: rimColor)
     list += sampleCubic(
-      (9.65, 12.6), (9.5, 9.75), (8.75, 7.85), (7.75, 6.55), steps: 7, colorFor: rimColor)
+      (9.65, 12.6), (9.5, 9.75), (8.75, 7.85), (7.75, 6.55), steps: 7, map: map, colorFor: rimColor)
     list += sampleCubic(
-      (7.75, 6.55), (7.65, 1.85), (6.15, 1.25), (3.0, 4.05), steps: 11,
+      (7.75, 6.55), (7.65, 1.85), (6.15, 1.25), (3.0, 4.05), steps: 11, map: map,
       colorFor: { _, _ in .hachiBlue }, size: 1.06)
-    list += sampleQuad((3.0, 4.05), (0, 3.45), (-3.0, 4.05), steps: 6, color: .hachiBlue, size: 1.05)
+    list += sampleQuad(
+      (3.0, 4.05), (0, 3.45), (-3.0, 4.05), steps: 6, map: map, color: .hachiBlue, size: 1.05)
     list += sampleCubic(
-      (-3.0, 4.05), (-6.15, 1.25), (-7.65, 1.85), (-7.75, 6.55), steps: 11,
+      (-3.0, 4.05), (-6.15, 1.25), (-7.65, 1.85), (-7.75, 6.55), steps: 11, map: map,
       colorFor: { _, _ in .hachiBlue }, size: 1.06)
     list += sampleCubic(
-      (-7.75, 6.55), (-8.75, 7.85), (-9.5, 9.75), (-9.65, 12.6), steps: 7, colorFor: rimColor)
+      (-7.75, 6.55), (-8.75, 7.85), (-9.5, 9.75), (-9.65, 12.6), steps: 7, map: map,
+      colorFor: rimColor)
     list += sampleCubic(
-      (-9.65, 12.6), (-9.9, 16.5), (-6.25, 19.0), (0, 19.0), steps: 11, colorFor: rimColor)
+      (-9.65, 12.6), (-9.9, 16.5), (-6.25, 19.0), (0, 19.0), steps: 11, map: map,
+      colorFor: rimColor)
 
-    // 2. Signature scalloped blue "八" hairline sweeping out from forehead center to temples.
+    // Scalloped blue "八" hairline.
     list += sampleCubic(
-      (0, 5.15), (2.3, 7.85), (5.9, 8.85), (8.75, 7.95), steps: 10,
+      (0, 5.15), (2.3, 7.85), (5.9, 8.85), (8.75, 7.95), steps: 10, map: map,
       colorFor: { _, _ in .hachiBlue }, size: 1.08)
     list += sampleCubic(
-      (0, 5.15), (-2.3, 7.85), (-5.9, 8.85), (-8.75, 7.95), steps: 10,
+      (0, 5.15), (-2.3, 7.85), (-5.9, 8.85), (-8.75, 7.95), steps: 10, map: map,
       colorFor: { _, _ in .hachiBlue }, size: 1.08)
 
-    // Soft blue shimmer fill inside the two ears & cap so the blue bangs read instantly.
     for side in [-1.0, 1.0] as [CGFloat] {
-      for pt in [(5.8, 4.3), (4.6, 5.3), (6.5, 5.9), (3.0, 5.7), (5.4, 6.7)] as [(CGFloat, CGFloat)] {
+      for pt in [(5.8, 4.3), (4.6, 5.3), (6.5, 5.9), (3.0, 5.7), (5.4, 6.7)] as [(CGFloat, CGFloat)]
+      {
         let (nx, ny) = map(pt.0 * side, pt.1)
         list.append(ShapedDot(nx: nx, ny: ny, color: .sky, sizeScale: 0.88))
       }
-    }
-
-    // 3. Cute compact sparkling eyes + delicate floating Hachi eyebrows.
-    for side in [-1.0, 1.0] as [CGFloat] {
-      // Short signature floating eyebrows in Hachi blue.
       for pt in [(2.75, 9.22), (3.42, 9.36)] as [(CGFloat, CGFloat)] {
         let (bx, by) = map(pt.0 * side, pt.1)
         list.append(ShapedDot(nx: bx, ny: by, color: .hachiBlue, sizeScale: 0.72))
       }
-
-      // Compact glistening button eye (white upper sparkle + soft sky lower gleam, no hollow ring).
-      let cx: CGFloat = 3.45 * side
-      let cy: CGFloat = 11.75
-      let (topX, topY) = map(cx - 0.14 * side, cy - 0.24)
-      let (midX, midY) = map(cx, cy + 0.04)
-      let (lowLX, lowLY) = map(cx - 0.30, cy + 0.34)
-      let (lowRX, lowRY) = map(cx + 0.30, cy + 0.34)
-      list.append(ShapedDot(nx: topX, ny: topY, color: .warmWhite, sizeScale: 1.38))
-      list.append(ShapedDot(nx: midX, ny: midY, color: .warmWhite, sizeScale: 1.12))
-      list.append(ShapedDot(nx: lowLX, ny: lowLY, color: .sky, sizeScale: 0.82))
-      list.append(ShapedDot(nx: lowRX, ny: lowRY, color: .sky, sizeScale: 0.82))
-    }
-
-    // 4. Rosy cheek blushes (3 glowing strokes per side).
-    for side in [-1.0, 1.0] as [CGFloat] {
       for dx in [-0.92, 0.0, 0.92] as [CGFloat] {
         let (nx, ny) = map((6.25 + dx) * side, 13.55)
         list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 1.05))
       }
     }
 
-    // 5. Cute nose + clean ω upper lip + happy rosy smile curve.
+    addSparkleEyes(to: &list, x: 3.45, y: 11.75, gleamColor: .sky, map: map)
+
     let (noseX, noseY) = map(0, 13.52)
     list.append(ShapedDot(nx: noseX, ny: noseY, color: .warmWhite, sizeScale: 0.78))
-    list += sampleQuad((-1.72, 14.12), (-0.86, 15.05), (0, 14.08), steps: 4, color: .warmWhite, size: 0.88)
     list += sampleQuad(
-      (0, 14.08), (0.86, 15.05), (1.72, 14.12), steps: 4, includeEnd: true, color: .warmWhite, size: 0.88)
-    list += sampleQuad((-0.95, 15.22), (0, 16.45), (0.95, 15.22), steps: 3, includeEnd: true, color: .blush, size: 0.84)
-
+      (-1.72, 14.12), (-0.86, 15.05), (0, 14.08), steps: 4, map: map, color: .warmWhite, size: 0.88)
+    list += sampleQuad(
+      (0, 14.08), (0.86, 15.05), (1.72, 14.12), steps: 4, includeEnd: true, map: map,
+      color: .warmWhite, size: 0.88)
+    list += sampleQuad(
+      (-0.95, 15.22), (0, 16.45), (0.95, 15.22), steps: 3, includeEnd: true, map: map,
+      color: .blush, size: 0.84)
     return list
   }()
+
+  // 2. 吉伊 (Chiikawa) — plump wide snow-white mochi face, tiny round ears, gentle brows, closed ω + chin dimple.
+  static let chiikawa: [ShapedDot] = {
+    let map: (CGFloat, CGFloat) -> (CGFloat, CGFloat) = { ($0 / 9.8, (11.5 - $1) / 9.8) }
+    var list: [ShapedDot] = []
+    let white: (CGFloat, CGFloat) -> FireworkColor = { _, _ in .warmWhite }
+
+    // Plump wide face & two small round ears.
+    list += sampleCubic(
+      (0, 18.6), (6.6, 18.6), (10.1, 15.8), (9.75, 11.9), steps: 12, map: map, colorFor: white)
+    list += sampleCubic(
+      (9.75, 11.9), (9.55, 8.85), (8.0, 6.8), (5.85, 6.05), steps: 8, map: map, colorFor: white)
+    // Right small round ear (tight petite Chiikawa ear).
+    list += sampleCubic(
+      (5.85, 6.05), (6.75, 5.15), (6.05, 3.65), (4.75, 3.70), steps: 5, map: map, colorFor: white,
+      size: 1.04)
+    list += sampleCubic(
+      (4.75, 3.70), (3.85, 3.75), (3.55, 4.45), (3.65, 5.15), steps: 4, map: map, colorFor: white,
+      size: 1.04)
+    // Crown between ears.
+    list += sampleQuad((3.65, 5.15), (0, 4.55), (-3.65, 5.15), steps: 8, map: map, color: .warmWhite)
+    // Left small round ear.
+    list += sampleCubic(
+      (-3.65, 5.15), (-3.55, 4.45), (-3.85, 3.75), (-4.75, 3.70), steps: 4, map: map,
+      colorFor: white, size: 1.04)
+    list += sampleCubic(
+      (-4.75, 3.70), (-6.05, 3.65), (-6.75, 5.15), (-5.85, 6.05), steps: 5, map: map,
+      colorFor: white, size: 1.04)
+    // Left cheek & chin.
+    list += sampleCubic(
+      (-5.85, 6.05), (-8.0, 6.8), (-9.55, 8.85), (-9.75, 11.9), steps: 8, map: map, colorFor: white)
+    list += sampleCubic(
+      (-9.75, 11.9), (-10.1, 15.8), (-6.6, 18.6), (0, 18.6), steps: 12, map: map, colorFor: white)
+
+    // Gentle slightly drooping short brows + soft rosy oval cheek blushes.
+    for side in [-1.0, 1.0] as [CGFloat] {
+      list += sampleQuad(
+        (2.25 * side, 9.25), (2.95 * side, 9.35), (3.55 * side, 9.65), steps: 2, includeEnd: true,
+        map: map, color: .warmWhite, size: 0.72)
+      for dx in [-0.95, 0.0, 0.95] as [CGFloat] {
+        let (nx, ny) = map((5.95 + dx) * side, 13.50)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 1.18))
+      }
+    }
+
+    addSparkleEyes(to: &list, x: 3.25, y: 11.85, gleamColor: .sky, map: map)
+
+    // Tiny closed ω cat-smile + cute chin dimple dot.
+    let (noseX, noseY) = map(0, 13.35)
+    list.append(ShapedDot(nx: noseX, ny: noseY, color: .warmWhite, sizeScale: 0.76))
+    list += sampleQuad(
+      (-1.42, 13.72), (-0.72, 14.52), (0, 13.68), steps: 3, map: map, color: .warmWhite, size: 0.86)
+    list += sampleQuad(
+      (0, 13.68), (0.72, 14.52), (1.42, 13.72), steps: 3, includeEnd: true, map: map,
+      color: .warmWhite, size: 0.86)
+    let (chinX, chinY) = map(0, 15.15)
+    list.append(ShapedDot(nx: chinX, ny: chinY, color: .warmWhite, sizeScale: 0.68))
+    return list
+  }()
+
+  // 3. 乌萨奇 (Usagi) — cream-yellow face, tall close-set bunny ears w/ pink inner ears, sweeping brows, open happy mouth.
+  static let usagi: [ShapedDot] = {
+    let map: (CGFloat, CGFloat) -> (CGFloat, CGFloat) = { ($0 / 9.8, (10.5 - $1) / 9.8) }
+    var list: [ShapedDot] = []
+    let cream: (CGFloat, CGFloat) -> FireworkColor = { _, _ in .usagiCream }
+
+    // Round plump cream-yellow face.
+    list += sampleCubic(
+      (2.75, 7.35), (6.95, 7.95), (9.35, 10.45), (9.25, 13.6), steps: 11, map: map,
+      colorFor: cream)
+    list += sampleCubic(
+      (9.25, 13.6), (9.15, 17.1), (5.75, 19.1), (0, 19.1), steps: 11, map: map, colorFor: cream)
+    list += sampleCubic(
+      (0, 19.1), (-5.75, 19.1), (-9.15, 17.1), (-9.25, 13.6), steps: 11, map: map, colorFor: cream)
+    list += sampleCubic(
+      (-9.25, 13.6), (-9.35, 10.45), (-6.95, 7.95), (-2.75, 7.35), steps: 11, map: map,
+      colorFor: cream)
+
+    // Small crown bridge between the two close-set ears.
+    let (bridgeX, bridgeY) = map(0, 7.12)
+    list.append(ShapedDot(nx: bridgeX, ny: bridgeY, color: .usagiCream, sizeScale: 0.90))
+
+    // Two tall upright close-set bunny ears + rosy pink inner ear stripes.
+    for side in [-1.0, 1.0] as [CGFloat] {
+      list += sampleCubic(
+        (0.32 * side, 7.05), (0.22 * side, 4.0), (0.38 * side, 0.75), (1.45 * side, 0.55), steps: 10,
+        map: map, colorFor: cream, size: 1.04)
+      list += sampleCubic(
+        (1.45 * side, 0.55), (2.70 * side, 0.75), (3.08 * side, 3.95), (2.75 * side, 7.35),
+        steps: 10, includeEnd: true, map: map, colorFor: cream, size: 1.04)
+      // Pink inner ear glow with clean margin from outer rim.
+      for y in [2.35, 3.45, 4.55, 5.65, 6.60] as [CGFloat] {
+        let (nx, ny) = map(1.62 * side, y)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 0.88))
+      }
+      // Iconic long sweeping arched Usagi eyebrows.
+      list += sampleCubic(
+        (1.95 * side, 9.25), (4.15 * side, 9.15), (5.75 * side, 10.45), (5.95 * side, 12.15),
+        steps: 7, includeEnd: true, map: map, colorFor: { _, _ in .warmWhite }, size: 0.80)
+      // Pink cheek blushes.
+      for dx in [-0.90, 0.0, 0.90] as [CGFloat] {
+        let (nx, ny) = map((6.10 + dx) * side, 14.62)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 1.15))
+      }
+    }
+
+    addSparkleEyes(to: &list, x: 3.05, y: 12.95, gleamColor: .honey, map: map)
+
+    // Happy open mouth with ω upper lip, bright pink tongue & chin dimple.
+    list += sampleQuad(
+      (-1.45, 14.95), (-0.72, 15.72), (0, 14.88), steps: 3, map: map, color: .warmWhite, size: 0.84)
+    list += sampleQuad(
+      (0, 14.88), (0.72, 15.72), (1.45, 14.95), steps: 3, includeEnd: true, map: map,
+      color: .warmWhite, size: 0.84)
+    list += sampleCubic(
+      (-1.05, 15.3), (-1.10, 17.35), (1.10, 17.35), (1.05, 15.3), steps: 6, includeEnd: true,
+      map: map, colorFor: { _, _ in .warmWhite }, size: 0.80)
+    let (tongueX, tongueY) = map(0, 16.25)
+    list.append(ShapedDot(nx: tongueX, ny: tongueY, color: .blush, sizeScale: 1.24))
+    let (chinX, chinY) = map(0, 17.95)
+    list.append(ShapedDot(nx: chinX, ny: chinY, color: .usagiCream, sizeScale: 0.66))
+    return list
+  }()
+
+  // 4. 自嘲熊 (Joke Bear) — broad white bear head, round wide-set bear ears, NO brows, tiny close-set dot eyes, bear nose + open pink tongue.
+  static let jokebear: [ShapedDot] = {
+    let map: (CGFloat, CGFloat) -> (CGFloat, CGFloat) = { ($0 / 9.8, (11.5 - $1) / 9.8) }
+    var list: [ShapedDot] = []
+    let white: (CGFloat, CGFloat) -> FireworkColor = { _, _ in .warmWhite }
+
+    // Broad bear-mochi head + wide-set round bear ears.
+    list += sampleCubic(
+      (0, 18.65), (6.95, 18.65), (10.25, 15.65), (9.85, 11.7), steps: 12, map: map, colorFor: white)
+    list += sampleCubic(
+      (9.85, 11.7), (9.55, 8.6), (8.25, 6.6), (6.35, 5.75), steps: 8, map: map, colorFor: white)
+    // Right small round bear ear (gentle semicircular dome perched on head).
+    list += sampleCubic(
+      (6.45, 5.75), (7.15, 4.95), (6.55, 3.70), (5.35, 3.75), steps: 5, map: map, colorFor: white,
+      size: 1.04)
+    list += sampleCubic(
+      (5.35, 3.75), (4.55, 3.80), (4.20, 4.35), (4.25, 4.95), steps: 4, map: map, colorFor: white,
+      size: 1.04)
+    // Smooth wide crown between bear ears.
+    list += sampleQuad((4.25, 4.95), (0, 4.25), (-4.25, 4.95), steps: 9, map: map, color: .warmWhite)
+    // Left bear ear.
+    list += sampleCubic(
+      (-4.25, 4.95), (-4.20, 4.35), (-4.55, 3.80), (-5.35, 3.75), steps: 4, map: map,
+      colorFor: white, size: 1.04)
+    list += sampleCubic(
+      (-5.35, 3.75), (-6.55, 3.70), (-7.15, 4.95), (-6.45, 5.75), steps: 5, map: map,
+      colorFor: white, size: 1.04)
+    // Left cheek & chin.
+    list += sampleCubic(
+      (-6.45, 5.75), (-8.25, 6.6), (-9.55, 8.6), (-9.85, 11.7), steps: 8, map: map, colorFor: white)
+    list += sampleCubic(
+      (-9.85, 11.7), (-10.25, 15.65), (-6.95, 18.65), (0, 18.65), steps: 12, map: map,
+      colorFor: white)
+
+    // Tiny close-set solid dot eyes (no eyebrows!) + high rosy pink cheeks flanking the nose.
+    for side in [-1.0, 1.0] as [CGFloat] {
+      let (ex, ey) = map(1.98 * side, 10.48)
+      list.append(ShapedDot(nx: ex, ny: ey, color: .warmWhite, sizeScale: 1.44))
+      let (ex2, ey2) = map(1.98 * side, 10.68)
+      list.append(ShapedDot(nx: ex2, ny: ey2, color: .sky, sizeScale: 0.72))
+
+      // High, prominent rosy pink cheek ovals right beside nose & mouth.
+      for dx in [-0.95, 0.0, 0.95] as [CGFloat] {
+        let (nx, ny) = map((5.05 + dx) * side, 12.55)
+        list.append(ShapedDot(nx: nx, ny: ny, color: .blush, sizeScale: 1.22))
+      }
+    }
+
+    // Compact cute bear nose + tidy ω upper lip + small rosy tongue (matching reference proportions).
+    for pt in [(-0.32, 12.32), (0, 12.28), (0.32, 12.32), (0, 12.70), (0, 13.22)] as [(CGFloat, CGFloat)]
+    {
+      let (nx, ny) = map(pt.0, pt.1)
+      list.append(ShapedDot(nx: nx, ny: ny, color: .warmWhite, sizeScale: 0.92))
+    }
+    list += sampleQuad(
+      (-1.42, 13.62), (-0.72, 14.32), (0, 13.52), steps: 3, map: map, color: .warmWhite, size: 0.84)
+    list += sampleQuad(
+      (0, 13.52), (0.72, 14.32), (1.42, 13.62), steps: 3, includeEnd: true, map: map,
+      color: .warmWhite, size: 0.84)
+    // Neat small rosy tongue tucked snugly beneath the ω lip (no oversized white double-wall).
+    list += sampleQuad(
+      (-0.62, 14.38), (0, 15.42), (0.62, 14.38), steps: 2, includeEnd: true, map: map,
+      color: .blush, size: 0.96)
+    let (tongueCoreX, tongueCoreY) = map(0, 14.55)
+    list.append(ShapedDot(nx: tongueCoreX, ny: tongueCoreY, color: .blush, sizeScale: 0.92))
+    return list
+  }()
+}
+
+// Keep alias for existing references.
+enum HachiPattern {
+  static var dots: [ShapedDot] { CharacterPattern.hachi }
 }
 
 struct FireworkRocket {
@@ -303,7 +557,7 @@ final class FireworkSimulation {
   private var mixedStyleIndex = 0
 
   private static let mixedCycle: [FireworkShellStyle] = [
-    .rainbow, .brocade, .crossette, .saturn, .hachi,
+    .rainbow, .hachi, .brocade, .chiikawa, .crossette, .usagi, .saturn, .jokebear,
   ]
 
   var isActive: Bool {
@@ -341,7 +595,7 @@ final class FireworkSimulation {
 
   static func celebrationSalvo(for preset: FireworkPreset) -> [CelebrationShot] {
     if let chosen = preset.shellStyle {
-      if chosen == .hachi {
+      if let pair = chosen.characterColors {
         return [
           CelebrationShot(
             delay: 0.00, nx: 0.24, ny: 0.65, charge: 0.40, style: .rainbow,
@@ -350,14 +604,14 @@ final class FireworkSimulation {
             delay: 0.45, nx: 0.76, ny: 0.67, charge: 0.42, style: .saturn,
             primary: .coral, secondary: .honey),
           CelebrationShot(
-            delay: 1.15, nx: 0.34, ny: 0.72, charge: 0.55, style: .hachi,
-            primary: .hachiBlue, secondary: .warmWhite),
+            delay: 1.15, nx: 0.34, ny: 0.72, charge: 0.55, style: chosen,
+            primary: pair.0, secondary: pair.1),
           CelebrationShot(
-            delay: 1.75, nx: 0.68, ny: 0.70, charge: 0.55, style: .hachi,
-            primary: .hachiBlue, secondary: .warmWhite),
+            delay: 1.75, nx: 0.68, ny: 0.70, charge: 0.55, style: chosen,
+            primary: pair.0, secondary: pair.1),
           CelebrationShot(
-            delay: 2.65, nx: 0.50, ny: 0.66, charge: 1.00, style: .hachi,
-            primary: .hachiBlue, secondary: .warmWhite),
+            delay: 2.65, nx: 0.50, ny: 0.66, charge: 1.00, style: chosen,
+            primary: pair.0, secondary: pair.1),
         ]
       }
       return [
@@ -444,8 +698,8 @@ final class FireworkSimulation {
     let pair: (FireworkColor, FireworkColor)
     if let colors {
       pair = colors
-    } else if style == .hachi {
-      pair = (.hachiBlue, .warmWhite)
+    } else if let charColors = style.characterColors {
+      pair = charColors
     } else if style == .brocade {
       pair = (.honey, .champagne)
     } else {
@@ -491,7 +745,7 @@ final class FireworkSimulation {
             drag: 3.3,
             gravity: 155,
             baseSize: CGFloat.random(in: 5...8.5) + r.charge * 2.5,
-            color: r.style == .hachi ? .sky : .gold,
+            color: r.style.characterColors?.0 ?? .gold,
             endColor: .champagne,
             kind: .ember,
             flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
@@ -630,8 +884,8 @@ final class FireworkSimulation {
         color: .warmWhite, additive: true))
 
     switch r.style {
-    case .hachi:
-      spawnHachi(rocket: r, radius: baseRadius * 0.82)
+    case .hachi, .chiikawa, .usagi, .jokebear:
+      spawnCharacter(rocket: r, radius: baseRadius * 0.84)
 
     case .rainbow:
       spawnRainbow(rocket: r, baseRadius: baseRadius, count: count)
@@ -668,16 +922,21 @@ final class FireworkSimulation {
         intensity: Float(0.68 + 0.32 * r.charge)))
   }
 
-  private func spawnHachi(rocket r: FireworkRocket, radius: CGFloat) {
+  private func spawnCharacter(rocket r: FireworkRocket, radius: CGFloat) {
     // High-drag Katamono physics: expands swiftly to radius = v / drag and holds a crisp face.
     let drag: CGFloat = 3.15
     let velocityScale = radius * drag
     let dotBase = 11.5 + 4.5 * r.charge
     let life = 2.05 + 0.55 * r.charge
 
-    for dot in HachiPattern.dots {
-      let jitterX = CGFloat.random(in: -0.012...0.012)
-      let jitterY = CGFloat.random(in: -0.012...0.012)
+    for dot in CharacterPattern.dots(for: r.style) {
+      let jitterX = CGFloat.random(in: -0.010...0.010)
+      let jitterY = CGFloat.random(in: -0.010...0.010)
+      let endColor: FireworkColor =
+        dot.color == .hachiBlue ? .sky
+        : dot.color == .blush ? .rose
+        : dot.color == .usagiCream ? .gold
+        : .champagne
       appendParticle(
         FireworkParticle(
           x: r.x, y: r.y,
@@ -689,7 +948,7 @@ final class FireworkSimulation {
           gravity: 34,
           baseSize: dotBase * dot.sizeScale,
           color: dot.color,
-          endColor: dot.color == .hachiBlue ? .sky : .champagne,
+          endColor: endColor,
           kind: .shaped,
           flickerPhase: CGFloat.random(in: 0...(2 * .pi)),
           flickerSpeed: CGFloat.random(in: 14...22)))
@@ -892,23 +1151,75 @@ final class FireworkSimulation {
 
 // MARK: - Procedural Audio Synthesizer
 
+/// Pure voice-pool & coalescing scheduler so rapid volleys never steal active voices or clip.
+struct FireworkVoiceAllocator {
+  let capacity: Int
+  private(set) var freeAt: [TimeInterval]
+  private var lastAt: [FireworkAudioCue.Kind: TimeInterval] = [:]
+
+  init(capacity: Int = 18) {
+    self.capacity = capacity
+    self.freeAt = Array(repeating: 0, count: capacity)
+  }
+
+  mutating func reset() {
+    freeAt = Array(repeating: 0, count: capacity)
+    lastAt.removeAll(keepingCapacity: false)
+  }
+
+  /// Returns (voiceIndex, activeScale) when a cue should play, or nil if coalesced / pool full.
+  mutating func acquire(
+    kind: FireworkAudioCue.Kind, now: TimeInterval, duration: TimeInterval
+  ) -> (index: Int, gainScale: Float)? {
+    let minGap: TimeInterval
+    let reserveForBursts: Int
+    switch kind {
+    case .launch:
+      minGap = 0.055
+      reserveForBursts = 4
+    case .burst:
+      minGap = 0.045
+      reserveForBursts = 0
+    case .crackle:
+      minGap = 0.065
+      reserveForBursts = 4
+    }
+
+    if let prev = lastAt[kind], now - prev < minGap { return nil }
+
+    var freeCount = 0
+    var chosen: Int?
+    for i in 0..<capacity where freeAt[i] <= now {
+      if chosen == nil { chosen = i }
+      freeCount += 1
+    }
+    guard let idx = chosen, freeCount > reserveForBursts else { return nil }
+
+    let activeCount = capacity - freeCount
+    let scale = 1.0 / sqrt(Float(activeCount + 1))
+    // Keep a 40ms safety margin past buffer end so a voice is never reused mid-flush.
+    freeAt[idx] = now + duration + 0.04
+    lastAt[kind] = now
+    return (idx, scale)
+  }
+}
+
 /// Lazily initialized AVAudioEngine synthesizer; stops hardware engine automatically when idle.
 final class FireworkAudio {
   private static let sampleRate: Double = 44_100
   private static let variationCount = 3
+  private static let voiceCount = 18
   private var engine: AVAudioEngine?
+  private var subMixer: AVAudioMixerNode?
+  private var limiter: AVAudioUnitEffect?
   private var players: [AVAudioPlayerNode] = []
-  private var nextVoice = 0
+  private var allocator = FireworkVoiceAllocator(capacity: voiceCount)
   private var launchBuffers: [AVAudioPCMBuffer] = []
   private var burstBuffers: [AVAudioPCMBuffer] = []
   private var crackleBuffers: [AVAudioPCMBuffer] = []
   private var launchVariant = 0
   private var burstVariant = 0
   private var crackleVariant = 0
-  private var lastLaunchAt: TimeInterval = 0
-  private var recentLaunchCount = 0
-  private var lastBurstAt: TimeInterval = 0
-  private var recentBurstCount = 0
   private var idleWorkItem: DispatchWorkItem?
 
   var volume: Float = 0.65 {
@@ -934,47 +1245,35 @@ final class FireworkAudio {
     guard ensureEngine() else { return }
     guard !players.isEmpty else { return }
 
-    let now = CACurrentMediaTime()
     let buffer: AVAudioPCMBuffer?
-    var baseGain: Float
-
+    let baseGain: Float
     switch cue.kind {
     case .launch:
-      // Prevent simultaneous multi-shot volleys from stacking harsh launch noise.
-      if now - lastLaunchAt < 0.09 {
-        recentLaunchCount += 1
-        if recentLaunchCount > 3 { return }
-      } else {
-        recentLaunchCount = 1
-      }
-      lastLaunchAt = now
       buffer = launchBuffers[launchVariant % launchBuffers.count]
-      launchVariant += 1
-      baseGain = 0.26 / sqrt(Float(recentLaunchCount))
-
+      baseGain = 0.26
     case .burst:
-      if now - lastBurstAt < 0.10 {
-        recentBurstCount += 1
-      } else {
-        recentBurstCount = 1
-      }
-      lastBurstAt = now
       buffer = burstBuffers[burstVariant % burstBuffers.count]
-      burstVariant += 1
-      baseGain = 0.80 / pow(Float(recentBurstCount), 0.38)
-
+      baseGain = 0.80
     case .crackle:
       buffer = crackleBuffers[crackleVariant % crackleBuffers.count]
-      crackleVariant += 1
       baseGain = 0.32
     }
     guard let buffer else { return }
 
-    let player = players[nextVoice % players.count]
-    nextVoice += 1
-    player.stop()
+    let duration = Double(buffer.frameLength) / Self.sampleRate
+    guard let slot = allocator.acquire(kind: cue.kind, now: CACurrentMediaTime(), duration: duration)
+    else { return }
+
+    switch cue.kind {
+    case .launch: launchVariant += 1
+    case .burst: burstVariant += 1
+    case .crackle: crackleVariant += 1
+    }
+
+    // Voice is guaranteed idle; never call player.stop() on active waveforms (avoids click/pop).
+    let player = players[slot.index]
     player.pan = cue.pan
-    player.volume = min(0.92, baseGain * cue.intensity)
+    player.volume = min(0.92, baseGain * cue.intensity * slot.gainScale)
     player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
     if !player.isPlaying { player.play() }
     scheduleIdleStop()
@@ -986,7 +1285,10 @@ final class FireworkAudio {
     for p in players { p.stop() }
     engine?.stop()
     engine = nil
+    subMixer = nil
+    limiter = nil
     players.removeAll(keepingCapacity: false)
+    allocator.reset()
   }
 
   private func scheduleIdleStop() {
@@ -1016,18 +1318,40 @@ final class FireworkAudio {
     }
 
     let newEngine = AVAudioEngine()
+    let newSubMixer = AVAudioMixerNode()
+    // +25% overall loudness boost pre-limiter so single shots gain full headroom while volleys stay clip-free.
+    newSubMixer.outputVolume = 1.25
+    // Native Peak Limiter prevents DAC hard clipping when rapid volleys stack together.
+    let newLimiter = AVAudioUnitEffect(
+      audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect,
+        componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple,
+        componentFlags: 0,
+        componentFlagsMask: 0))
+
+    newEngine.attach(newSubMixer)
+    newEngine.attach(newLimiter)
+
     var voices: [AVAudioPlayerNode] = []
-    for _ in 0..<14 {
+    voices.reserveCapacity(Self.voiceCount)
+    for _ in 0..<Self.voiceCount {
       let node = AVAudioPlayerNode()
       newEngine.attach(node)
-      newEngine.connect(node, to: newEngine.mainMixerNode, format: format)
+      newEngine.connect(node, to: newSubMixer, format: format)
       voices.append(node)
     }
+    newEngine.connect(newSubMixer, to: newLimiter, format: format)
+    newEngine.connect(newLimiter, to: newEngine.mainMixerNode, format: format)
     newEngine.mainMixerNode.outputVolume = muted ? 0 : volume
+
     do {
       try newEngine.start()
       engine = newEngine
+      subMixer = newSubMixer
+      limiter = newLimiter
       players = voices
+      allocator.reset()
       return true
     } catch {
       newEngine.stop()
@@ -1426,8 +1750,7 @@ private final class FireworkScene: SKScene {
 
     ensurePool(&chargeRingPool, count: active.count, texture: textures.ring, z: 20)
     ensurePool(&chargeCorePool, count: active.count, texture: textures.spark, z: 21)
-    let ringColor =
-      activePreset == .hachi ? FireworkColor.hachiBlue.nsColor : FireworkColor.honey.nsColor
+    let ringColor = activePreset.accentColor.nsColor
 
     for (i, item) in active.enumerated() {
       let (origin, charge, phase) = item
@@ -1482,7 +1805,7 @@ private final class FireworkScene: SKScene {
       let len = 28 + 16 * r.charge
       node.size = CGSize(width: len, height: 9 + 3.5 * r.charge)
       node.zRotation = atan2(r.vy, r.vx)
-      node.color = r.style == .hachi ? FireworkColor.sky.nsColor : FireworkColor.warmWhite.nsColor
+      node.color = (r.style.characterColors?.0 ?? .warmWhite).nsColor
       node.colorBlendFactor = 0.55
       node.alpha = 0.98
     }
@@ -1750,10 +2073,7 @@ private final class StyleBarView: NSVisualEffectView {
     hintLabel.stringValue = hint
     for (preset, btn) in buttons {
       let active = preset == selected
-      let accent =
-        preset == .hachi
-        ? FireworkColor.hachiBlue.nsColor.withAlphaComponent(0.36)
-        : FireworkColor.honey.nsColor.withAlphaComponent(0.32)
+      let accent = preset.accentColor.nsColor.withAlphaComponent(0.34)
       btn.layer?.backgroundColor = active ? accent.cgColor : NSColor.clear.cgColor
       btn.attributedTitle = NSAttributedString(
         string: preset.shortName,
@@ -1995,7 +2315,7 @@ private final class StyleBarView: NSVisualEffectView {
 
   private func barHintText() -> String {
     let soundState = audio.isAudible ? "M 静音" : "M 已静音"
-    return "长按蓄力 · 空格齐射 · 1–6 样式 · \(soundState) · Esc 退出"
+    return "长按蓄力 · 空格齐射 · 1–9 样式 · \(soundState) · Esc 退出"
   }
 
   private func setBarAlpha(_ alpha: CGFloat, duration: TimeInterval) {

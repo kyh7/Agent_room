@@ -2,7 +2,7 @@ import AppKit
 
 // The choice belongs to this Mac. Room events only drive the original BULE icon.
 enum MenuAvatar: String, CaseIterable {
-  case bule, runner, kitten, usagi, hachi, bear
+  case bule, hachi, runner, kitten, usagi, bear
 
   var name: String {
     switch self {
@@ -596,19 +596,24 @@ extension Ink {
     }
     c.addPath(outline)
     c.fillPath(using: .evenOdd)
+    // Dilate every edge uniformly so the hand-drawn thick/thin ratio stays intact at menu bar size.
+    c.addPath(outline)
+    stroke(0.4)
 
     let mouth = CGMutablePath()
     loop(BearInk.mouth, into: mouth)
     c.addPath(mouth)
     fill()
+    c.addPath(mouth)
+    stroke(0.26)
 
     if eyeState == .closed {
       start(-2.75, 8.58)
       bend(-2.15, 8.48, -1.52, 8.52)
-      stroke(0.72)
+      stroke(0.94)
       start(1.42, 8.52)
       bend(2.02, 8.48, 2.62, 8.58)
-      stroke(0.72)
+      stroke(0.94)
     } else {
       c.saveGState()
       if eyeState == .half {
@@ -621,6 +626,8 @@ extension Ink {
       loop(BearInk.rightEye, into: eyes)
       c.addPath(eyes)
       fill()
+      c.addPath(eyes)
+      stroke(0.22)
       c.restoreGState()
     }
   }

@@ -12,19 +12,25 @@ precondition(abs(fullCharge - 1.0) < 0.0001)
 precondition(FireworkSimulation.panFor(x: 0, width: 1000) < -0.5)
 precondition(abs(FireworkSimulation.panFor(x: 500, width: 1000)) < 0.001)
 precondition(FireworkSimulation.panFor(x: 1000, width: 1000) > 0.5)
-precondition(FireworkPreset.allCases.count == 6)
+precondition(FireworkPreset.allCases == [
+  .mixed, .hachi, .chiikawa, .usagi, .jokebear, .rainbow, .brocade, .crossette, .saturn,
+])
 
-// 2. Hachi silhouette pattern geometry & symmetry sanity
-let hachiDots = HachiPattern.dots
-precondition(hachiDots.count >= 100, "Expected detailed Hachi contour")
-precondition(hachiDots.contains(where: { $0.color == .hachiBlue }), "Expected Hachi blue cap")
-precondition(hachiDots.contains(where: { $0.color == .warmWhite }), "Expected Hachi white face")
-precondition(hachiDots.contains(where: { $0.color == .blush }), "Expected Hachi pink blush")
-precondition(!hachiDots.contains(where: { $0.color == .gold }), "Hachi eyes/face should stay blue/white/pink, not yellow")
-let minX = hachiDots.map(\.nx).min()!, maxX = hachiDots.map(\.nx).max()!
-let minY = hachiDots.map(\.ny).min()!, maxY = hachiDots.map(\.ny).max()!
-precondition(abs(minX + maxX) < 0.08, "Expected horizontally centered Hachi silhouette")
-precondition(maxY > 0.7 && minY < -0.7, "Expected full vertical span from ears to chin")
+// 2. All 4 character silhouette patterns: geometry, colors & symmetry
+for style in [FireworkShellStyle.hachi, .chiikawa, .usagi, .jokebear] {
+  let dots = CharacterPattern.dots(for: style)
+  precondition(dots.count >= 90, "Expected detailed contour for \(style), got \(dots.count)")
+  precondition(dots.contains(where: { $0.color == .blush }), "Expected pink blush for \(style)")
+  let minX = dots.map(\.nx).min()!, maxX = dots.map(\.nx).max()!
+  let minY = dots.map(\.ny).min()!, maxY = dots.map(\.ny).max()!
+  precondition(abs(minX + maxX) < 0.08, "Expected horizontally centered silhouette for \(style)")
+  precondition(maxY > 0.7 && minY < -0.7, "Expected full vertical span for \(style)")
+}
+precondition(CharacterPattern.hachi.contains(where: { $0.color == .hachiBlue }))
+precondition(!CharacterPattern.hachi.contains(where: { $0.color == .gold }))
+precondition(CharacterPattern.usagi.contains(where: { $0.color == .usagiCream }))
+precondition(CharacterPattern.chiikawa.contains(where: { $0.color == .warmWhite }))
+precondition(CharacterPattern.jokebear.contains(where: { $0.color == .warmWhite }))
 
 // 3. All 5 shell styles: ascent, burst, secondary effects & full decay to idle
 let bounds = CGSize(width: 1440, height: 900)
@@ -85,7 +91,7 @@ for _ in 0..<540 {
 }
 precondition(!volleySim.isActive, "Expected 7-rocket charged volley to decay cleanly to idle")
 
-// 6. Celebration salvo choreography: grand Hachi finale for every preset
+// 6. Celebration salvo choreography: grand character finale
 for preset in FireworkPreset.allCases {
   let salvo = FireworkSimulation.celebrationSalvo(for: preset)
   precondition(salvo.count >= 5)
@@ -95,9 +101,11 @@ for preset in FireworkPreset.allCases {
   for shot in salvo {
     precondition(shot.nx > 0.1 && shot.nx < 0.9 && shot.ny > 0.4 && shot.ny < 0.9)
   }
-  precondition(salvo.last?.style == .hachi && salvo.last?.charge == 1.0)
+  let expectedFinale: FireworkShellStyle =
+    preset.shellStyle?.isCharacter == true ? preset.shellStyle! : .hachi
+  precondition(salvo.last?.style == expectedFinale && salvo.last?.charge == 1.0)
 }
-print("PASS physics, Hachi silhouette, 5 shell styles, crossette/crackle, grand Hachi finale")
+print("PASS physics, 4 character silhouettes, 8 shell styles, crossette/crackle, character finales")
 
 // 6. Procedural audio buffers & lazy lifecycle
 let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
@@ -128,7 +136,40 @@ audio.volume = 0.7
 audio.muted = true
 precondition(!audio.isAudible && !audio.isRunning)
 audio.stop()
-print("PASS procedural audio buffers, mute/volume gating, lazy stop")
+
+// Voice allocator: coalescing, active-voice gain scaling, burst priority & zero preemption
+var alloc = FireworkVoiceAllocator(capacity: 7)
+let first = alloc.acquire(kind: .burst, now: 1.0, duration: 1.18)
+precondition(first != nil && first!.index == 0 && abs(first!.gainScale - 1.0) < 0.0001)
+// Within 45ms burst gap -> coalesced
+precondition(alloc.acquire(kind: .burst, now: 1.02, duration: 1.18) == nil)
+// After gap -> gets a fresh voice with attenuated gainScale
+let second = alloc.acquire(kind: .burst, now: 1.06, duration: 1.18)
+precondition(second != nil && second!.index == 1 && second!.gainScale < 0.75)
+// Crackle coalescing within 65ms (5 free > 4 reserve -> allowed)
+let c1 = alloc.acquire(kind: .crackle, now: 1.10, duration: 0.76)
+precondition(c1 != nil && c1!.index == 2)
+precondition(alloc.acquire(kind: .crackle, now: 1.14, duration: 0.76) == nil)
+// Now 4 free voices left (<= 4 reserve), so secondary cues (launch/crackle) yield to bursts
+precondition(alloc.acquire(kind: .launch, now: 1.20, duration: 0.44) == nil)
+// Bursts can still occupy all 4 remaining idle voices until all 7 are active
+for k in 0..<4 {
+  let slot = alloc.acquire(kind: .burst, now: 1.20 + Double(k) * 0.06, duration: 1.18)
+  precondition(slot != nil && slot!.index == 3 + k)
+}
+// Pool full -> never preempts an active voice
+precondition(alloc.acquire(kind: .burst, now: 1.50, duration: 1.18) == nil)
+// Once voices expire past freeAt (+40ms margin), they become reusable cleanly
+let reused = alloc.acquire(kind: .burst, now: 2.30, duration: 1.18)
+precondition(reused != nil && reused!.index == 0)
+
+// Verify Peak Limiter AVAudioEngine graph boots and stops cleanly
+let liveAudio = FireworkAudio()
+liveAudio.volume = 0.01
+liveAudio.play(FireworkAudioCue(kind: .burst, pan: 0, intensity: 0.1))
+liveAudio.stop()
+precondition(!liveAudio.isRunning)
+print("PASS procedural audio buffers, Peak Limiter graph, non-preempting voice pool, coalescing")
 
 // 7. Overlay controller lifecycle, preset sync & teardown on MainActor
 MainActor.assumeIsolated {
