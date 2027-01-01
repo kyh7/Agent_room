@@ -68,6 +68,11 @@ BULE 会坐在书桌前陪你专注学习，在窗边看维港日出与灯光秀
 
 在菜单栏应用点击 **「和 BULE 互动 → 放烟花」**，即可在当前所有 Mac 显示器上展开透明置顶的桌面烟花画布；专注计时顺利完成时，也会自动在桌面绽放不拦截点击的庆祝烟花。
 
+<div align="center">
+  <img src="docs/fireworks.png" alt="macOS 桌面互动烟花：小八、吉伊、乌萨奇、自嘲熊角色轮廓与经典礼花" width="100%"/><br/>
+  <sub><b>透明置顶桌面烟花</b> · 顶部毛玻璃浮动样式栏 + 四款角色轮廓（小八 · 吉伊 · 乌萨奇 · 自嘲熊）与经典礼花</sub>
+</div>
+
 ### 两种模式
 
 - **自由放烟花模式**：铺满全部显示器，顶部浮现可自动淡出的毛玻璃样式选择栏；退出时立即归还桌面与原应用焦点，空中余烬自然飘散。
@@ -110,8 +115,8 @@ Apple Silicon Mac（macOS 14+）可直接双击项目根目录的 **`BULE.app`**
 <table>
   <tr>
     <td width="38%" align="center" valign="top">
-      <img src="docs/menu-panel.png" alt="原生深色菜单栏面板" width="260"/><br/>
-      <sub>原生深色菜单栏面板预览</sub>
+      <img src="docs/menu-panel.png" alt="原生深色菜单栏面板与近 7 天键盘敲击统计图" width="270"/><br/>
+      <sub>新版深色菜单栏面板 · 展开近 7 天敲击柱状图</sub>
     </td>
     <td width="62%" valign="top">
       <h4>🐾 6 款菜单栏形象与折叠选择器</h4>
