@@ -2,7 +2,7 @@ import AppKit
 
 // The choice belongs to this Mac. Room events only drive the original BULE icon.
 enum MenuAvatar: String, CaseIterable {
-  case bule, runner, kitten, usagi, hachi
+  case bule, runner, kitten, usagi, hachi, bear
 
   var name: String {
     switch self {
@@ -11,6 +11,7 @@ enum MenuAvatar: String, CaseIterable {
     case .kitten: return "糯米猫"
     case .usagi: return "乌萨奇"
     case .hachi: return "小八"
+    case .bear: return "自嘲熊"
     }
   }
 
@@ -57,7 +58,11 @@ enum MenuAvatar: String, CaseIterable {
       Beat(1.3), Beat(1.44, 0.28), Beat(1.57, 0.72), Beat(2.26, 1), Beat(2.38, 1, .half),
       Beat(2.50, 1, .closed), Beat(2.6, 0.87, .half), Beat(2.72, 0.54), Beat(2.85, 0.2),
       Beat(3, -0.1), Beat(4.6), Beat(4.70, 0, .half), Beat(4.81, 0, .closed), Beat(4.94, 0, .half),
-    ]
+    ],
+    .bear: [
+      Beat(1.4), Beat(1.55, 0.35), Beat(1.70, 0.85), Beat(2.30, 1), Beat(2.44, 0.55),
+      Beat(2.60, 0.15), Beat(4.0), Beat(4.09, 0, .half), Beat(4.23, 0, .closed), Beat(4.34, 0, .half),
+    ],
   ]
   private var beats: [Beat] { Self.sequences[self] ?? [] }
 
@@ -356,32 +361,19 @@ extension Ink {
       eyes(4.15, 11.4, radius: 1.72, beat.eyes)
       muzzle(y: 13.35, width: 1.72, nose: true)
     case .usagi:
-      usagi(beat.motion)
-      eyes(3.25, 12.15, radius: 1.52, beat.eyes)
-      muzzle(y: 14.05, width: 1.56, nose: false)
-      // Playful open smile ("ya-ha!") at the peak of Usagi's hop.
-      if beat.motion > 0.35 {
-        let open = (beat.motion - 0.35) / 0.65
-        cut(true)
-        start(-0.92, 14.6)
-        bend(0, 15.65 + 1.25 * open, 0.92, 14.6)
-        fill()
-      }
+      usagi(beat.motion, eyes: beat.eyes)
     case .hachi:
       let tilt = beat.motion
       c.translateBy(x: 0, y: 11.5)
       c.rotate(by: tilt * 0.125)
       c.translateBy(x: 0, y: -11.5 - 0.25 * tilt)
-      hachi()
-      eyes(3.35, 12.15, radius: 1.48, beat.eyes)
-      muzzle(y: 14.05, width: 1.46, nose: true)
-      if tilt > 0.45 {
-        let open = (tilt - 0.45) / 0.55
-        cut(true)
-        start(-0.95, 14.55)
-        bend(0, 15.55 + 1.2 * open, 0.95, 14.55)
-        fill()
-      }
+      hachi(tilt: tilt, eyes: beat.eyes)
+    case .bear:
+      let nod = beat.motion
+      c.translateBy(x: 0, y: 11.5)
+      c.rotate(by: nod * 0.08)
+      c.translateBy(x: 0, y: -11.5 + nod * 0.35)
+      bear(eyes: beat.eyes)
     default: break
     }
   }
@@ -415,73 +407,243 @@ extension Ink {
       line(10.65, 14.55)
       stroke(0.85)
       cut(true)
-      blush(6.35, 13.7)
+      blush(6.35, 13.7, width: 0.66)
     }
   }
 
-  func usagi(_ hop: Double) {
-    // Tall, close-set upright bunny ears over a plump round mochi face.
-    let lift = max(-0.4, hop * 0.65)
+  func usagi(_ hop: Double, eyes eyeState: MenuAvatar.Beat.Eyes) {
+    // Close-set upright plump ears with outer-edge inner tint over a round mochi face.
+    let lift = max(-0.35, hop * 0.5)
+    let len = 7.45 - max(hop, 0) * 0.45
     c.translateBy(x: 0, y: -lift)
     mirror { side in
-      c.translateBy(x: 2.3, y: 7.45)
-      c.rotate(by: 0.06 + 0.055 * hop * side)
-      let length = 7.0 - max(hop, 0) * 0.55
-      start(-1.52, 0)
-      curve(-1.82, -length * 0.62, -1.32, -length, 0, -length)
-      curve(1.36, -length, 1.82, -length * 0.58, 1.55, 0)
+      c.translateBy(x: 1.55, y: 7.95)
+      c.rotate(by: 0.03 + 0.05 * hop * side)
+      start(-1.35, 0)
+      curve(-1.68, -len * 0.45, -1.55, -len * 0.94, 0, -len)
+      curve(1.55, -len * 0.94, 1.72, -len * 0.45, 1.38, 0)
       fill()
+      let inner = CGMutablePath()
+      inner.move(to: CGPoint(x: 0.32, y: -len + 1.45))
+      inner.addCurve(to: CGPoint(x: 0.35, y: -0.65), control1: CGPoint(x: -0.22, y: -len * 0.48), control2: CGPoint(x: -0.15, y: -1.0))
+      inner.addCurve(to: CGPoint(x: 0.32, y: -len + 1.45), control1: CGPoint(x: 0.95, y: -1.1), control2: CGPoint(x: 1.08, y: -len * 0.48))
       cut(true)
-      start(0, -length + 1.6)
-      line(0, -1.65)
-      stroke(0.8)
+      c.addPath(inner)
+      fill()
+      cut(false)
+      c.setFillColor(gray: 0, alpha: 0.46)
+      c.addPath(inner)
+      fill()
+      c.setFillColor(gray: 0, alpha: 1)
     }
-    start(0, 6.75)
-    curve(6.35, 6.75, 9.45, 9.5, 9.45, 13.15)
-    curve(9.45, 16.9, 5.75, 18.85, 0, 18.85)
-    curve(-5.75, 18.85, -9.45, 16.9, -9.45, 13.15)
-    curve(-9.45, 9.5, -6.35, 6.75, 0, 6.75)
+    cut(true)
+    start(0, 7.6 - len)
+    line(0, 7.25)
+    stroke(0.52)
+    cut(false)
+
+    start(0, 7.25)
+    curve(5.85, 7.25, 9.15, 9.85, 9.15, 13.55)
+    curve(9.15, 17.15, 5.7, 19.1, 0, 19.1)
+    curve(-5.7, 19.1, -9.15, 17.15, -9.15, 13.55)
+    curve(-9.15, 9.85, -5.85, 7.25, 0, 7.25)
+    fill()
+
+    // Signature Usagi long sweeping curved eyebrows and three cheek blush strokes.
+    cut(true)
+    mirror { _ in
+      start(2.0, 9.35)
+      curve(4.05, 9.25, 5.6, 10.45, 5.8, 12.1)
+      stroke(0.54)
+      for dx in [-0.82, 0.0, 0.82] {
+        start(5.95 + dx + 0.16, 14.5 - 0.38)
+        line(5.95 + dx - 0.16, 14.5 + 0.38)
+        stroke(0.45)
+      }
+    }
+
+    sparkleEyes(x: 3.0, y: 13.05, radius: 1.38, eyeState)
+
+    // Always-open happy mouth with rounded tongue and delicate ω upper lip (no chin arc).
+    let drop = max(0, hop) * 0.38
+    cut(true)
+    start(-1.16, 15.15)
+    curve(-1.22, 17.65 + drop, 1.22, 17.65 + drop, 1.16, 15.15)
+    fill()
+    cut(false)
+    c.setFillColor(gray: 0, alpha: 0.72)
+    oval(0, 16.28 + drop * 0.55, 0.65, 0.62)
+    c.setFillColor(gray: 0, alpha: 1)
+    cut(true)
+    start(0, 14.68)
+    line(0, 15.05)
+    stroke(0.54)
+    start(-1.42, 14.95)
+    bend(-0.71, 15.7, 0, 14.92)
+    bend(0.71, 15.7, 1.42, 14.95)
+    stroke(0.66)
+  }
+
+  func hachi(tilt: Double, eyes eyeState: MenuAvatar.Beat.Eyes) {
+    // Round Chiikawa mochi head with plump cat ears and scalloped "八" blue fur cap.
+    let head = CGMutablePath()
+    head.move(to: CGPoint(x: 0, y: 19.0))
+    head.addCurve(to: CGPoint(x: 9.65, y: 12.6), control1: CGPoint(x: 6.25, y: 19.0), control2: CGPoint(x: 9.9, y: 16.5))
+    head.addCurve(to: CGPoint(x: 7.75, y: 6.55), control1: CGPoint(x: 9.5, y: 9.75), control2: CGPoint(x: 8.75, y: 7.85))
+    head.addCurve(to: CGPoint(x: 3.0, y: 4.05), control1: CGPoint(x: 7.65, y: 1.85), control2: CGPoint(x: 6.15, y: 1.25))
+    head.addQuadCurve(to: CGPoint(x: -3.0, y: 4.05), control: CGPoint(x: 0, y: 3.45))
+    head.addCurve(to: CGPoint(x: -7.75, y: 6.55), control1: CGPoint(x: -6.15, y: 1.25), control2: CGPoint(x: -7.65, y: 1.85))
+    head.addCurve(to: CGPoint(x: -9.65, y: 12.6), control1: CGPoint(x: -8.75, y: 7.85), control2: CGPoint(x: -9.5, y: 9.75))
+    head.addCurve(to: CGPoint(x: 0, y: 19.0), control1: CGPoint(x: -9.9, y: 16.5), control2: CGPoint(x: -6.25, y: 19.0))
+    head.closeSubpath()
+
+    // Scalloped "八" hairline: crisp center peak sweeping out and slightly up to temples.
+    let cap = CGMutablePath()
+    cap.move(to: CGPoint(x: 0, y: 5.15))
+    cap.addCurve(to: CGPoint(x: 8.75, y: 7.95), control1: CGPoint(x: 2.3, y: 7.85), control2: CGPoint(x: 5.9, y: 8.85))
+    cap.addLine(to: CGPoint(x: 11, y: 7.95))
+    cap.addLine(to: CGPoint(x: 11, y: 0))
+    cap.addLine(to: CGPoint(x: -11, y: 0))
+    cap.addLine(to: CGPoint(x: -11, y: 7.95))
+    cap.addLine(to: CGPoint(x: -8.75, y: 7.95))
+    cap.addCurve(to: CGPoint(x: 0, y: 5.15), control1: CGPoint(x: -5.9, y: 8.85), control2: CGPoint(x: -2.3, y: 7.85))
+    cap.closeSubpath()
+
+    c.addPath(head)
+    fill()
+    // Render the blue "八" fur cap at 50% template alpha with a crisp outer rim.
+    c.saveGState()
+    c.addPath(head)
+    c.clip()
+    cut(true)
+    c.addPath(cap)
+    fill()
+    cut(false)
+    c.setFillColor(gray: 0, alpha: 0.5)
+    c.addPath(cap)
     fill()
     cut(true)
     mirror { _ in
-      // Signature short, carefree arched eyebrows directly above Usagi's eyes.
-      start(2.15, 9.55)
-      bend(3.35, 8.92, 4.55, 9.6)
-      stroke(0.68)
-      blush(5.85, 14.2)
+      start(0, 5.15)
+      curve(2.3, 7.85, 5.9, 8.85, 8.75, 7.95)
+      stroke(0.55)
     }
-  }
+    cut(false)
+    c.addPath(cap)
+    c.clip()
+    c.addPath(head)
+    stroke(1.45)
+    c.restoreGState()
 
-  func hachi() {
-    // Round Chiikawa-proportioned head with perky cat ears and iconic "八" parted bangs.
-    start(0, 18.85)
-    curve(6.4, 18.85, 9.85, 16.5, 9.7, 12.4)
-    curve(9.65, 9.6, 8.65, 7.6, 7.8, 6.3)
-    curve(7.7, 1.85, 6.5, 1.35, 3.25, 4.35)
-    bend(0, 3.7, -3.25, 4.35)
-    curve(-6.5, 1.35, -7.7, 1.85, -7.8, 6.3)
-    curve(-8.65, 7.6, -9.65, 9.6, -9.7, 12.4)
-    curve(-9.85, 16.5, -6.4, 18.85, 0, 18.85)
-    fill()
+    // Tiny short floating dash eyebrows and three cheek blush strokes per side.
     cut(true)
     mirror { _ in
-      // Iconic "八" curtain-bang hairline sweeping smoothly from center forehead to temples.
-      start(0, 4.95)
-      curve(1.7, 6.95, 5.0, 8.0, 8.75, 8.05)
-      stroke(0.95)
-      // Gentle friendly eyebrows with clear breathing room beneath the bangs.
-      start(2.4, 9.85)
-      bend(3.35, 9.45, 4.3, 9.85)
-      stroke(0.64)
-      blush(5.9, 14.15)
+      start(2.65, 9.15)
+      line(3.35, 9.32)
+      stroke(0.54)
+      for dx in [-0.88, 0.0, 0.88] {
+        start(6.2 + dx + 0.16, 13.45 - 0.42)
+        line(6.2 + dx - 0.16, 13.45 + 0.42)
+        stroke(0.46)
+      }
+    }
+
+    sparkleEyes(x: 3.35, y: 11.85, radius: 1.48, eyeState)
+
+    // Open happy mouth with two cute little fangs tucked cleanly under an unbroken ω upper lip.
+    let drop = 0.35 * tilt
+    cut(true)
+    start(-1.32, 14.35)
+    curve(-1.38, 17.05 + drop, 1.38, 17.05 + drop, 1.32, 14.35)
+    fill()
+
+    // Bright tongue + two tiny fangs inside the dark mouth cavity, drawn before the ω lip.
+    cut(false)
+    c.setFillColor(gray: 0, alpha: 0.72)
+    oval(0, 15.95 + drop * 0.6, 0.76, 0.62)
+    c.setFillColor(gray: 0, alpha: 1)
+    mirror { _ in
+      start(0.46, 14.62)
+      line(1.06, 14.52)
+      line(0.82, 15.38)
+      fill()
+    }
+
+    // Crisp unbroken nose and ω upper lip.
+    cut(true)
+    oval(0, 13.62, 0.4, 0.44)
+    start(-1.62, 14.08)
+    bend(-0.82, 14.92, 0, 14.04)
+    bend(0.82, 14.92, 1.62, 14.08)
+    stroke(0.68)
+  }
+
+  func bear(eyes eyeState: MenuAvatar.Beat.Eyes) {
+    // Round plump mochi-bear head with small wide-set round ears and compact deadpan face.
+    mirror { _ in
+      oval(6.15, 4.35, 1.95, 1.85)
+    }
+    start(0, 4.1)
+    curve(5.85, 4.1, 9.6, 7.35, 9.75, 12.1)
+    curve(9.9, 16.55, 6.2, 19.0, 0, 19.0)
+    curve(-6.2, 19.0, -9.9, 16.55, -9.75, 12.1)
+    curve(-9.6, 7.35, -5.85, 4.1, 0, 4.1)
+    fill()
+
+    // Compact simple dot eyes (calm horizontal dash when blinking), trapezoid nose and ω smile.
+    cut(true)
+    mirror { _ in
+      if eyeState == .closed {
+        start(1.88, 10.65)
+        line(3.22, 10.65)
+        stroke(0.68)
+      } else {
+        oval(2.55, 10.65, 0.68, 0.66 * (eyeState == .half ? 0.45 : 1.0))
+      }
+    }
+    start(-0.78, 12.45)
+    bend(0, 12.3, 0.78, 12.45)
+    line(0.38, 13.32)
+    line(-0.38, 13.32)
+    fill()
+    start(0, 13.15)
+    line(0, 14.2)
+    stroke(0.78)
+    start(-1.92, 14.22)
+    curve(-1.65, 15.15, -0.3, 15.05, 0, 14.2)
+    curve(0.3, 15.05, 1.65, 15.15, 1.92, 14.22)
+    stroke(0.76)
+  }
+
+  func blush(_ x: Double, _ y: Double, width: Double = 0.66) {
+    let step = width > 0.6 ? 0.62 : 0.5
+    let dx = width > 0.6 ? 0.22 : 0.16
+    let dy = width > 0.6 ? 0.44 : 0.34
+    for offset in [-step, step] {
+      start(x + offset + dx, y - dy)
+      line(x + offset - dx, y + dy)
+      stroke(width)
     }
   }
 
-  func blush(_ x: Double, _ y: Double) {
-    for dx in [-0.62, 0.62] {
-      start(x + dx + 0.22, y - 0.44)
-      line(x + dx - 0.22, y + 0.44)
-      stroke(0.66)
+  func sparkleEyes(x: Double, y: Double, radius r: Double, _ state: MenuAvatar.Beat.Eyes) {
+    mirror { side in
+      cut(true)
+      if state == .closed {
+        let halfW = r * 0.85
+        start(x - halfW, y + 0.18)
+        bend(x, y - r * 0.78, x + halfW, y + 0.18)
+        stroke(0.85)
+      } else {
+        oval(x, y, r, r * (state == .half ? 0.46 : 1.0))
+        if state == .open {
+          cut(false)
+          oval(x - side * 0.08 * r, y - 0.36 * r, 0.43 * r, 0.38 * r)
+          start(x - 0.44 * r, y + 0.52 * r)
+          bend(x, y + 0.77 * r, x + 0.44 * r, y + 0.52 * r)
+          stroke(0.24 * r)
+        }
+      }
     }
   }
 
@@ -489,25 +651,26 @@ extension Ink {
     mirror { side in
       cut(true)
       if state == .closed {
-        start(x - 1.25, y + 0.22)
-        bend(x, y - 1.28, x + 1.25, y + 0.22)
-        stroke(0.95)
+        let halfW = radius > 1.6 ? 1.25 : 1.15
+        start(x - halfW, y + 0.18)
+        bend(x, y - (radius > 1.6 ? 1.28 : 1.1), x + halfW, y + 0.18)
+        stroke(radius > 1.6 ? 0.95 : 0.84)
       } else {
         oval(x, y, radius, radius * (state == .half ? 0.46 : 1.04))
         if state == .open {
           cut(false)
-          oval(x - side * 0.25 * radius, y - radius * 0.28, radius * 0.42, radius * 0.4)
+          oval(x - side * 0.26 * radius, y - radius * 0.28, radius * 0.42, radius * 0.4)
         }
       }
     }
   }
 
-  func muzzle(y: Double, width: Double, nose: Bool) {
+  func muzzle(y: Double, width: Double, nose: Bool, stroke lineWidth: Double = 0.84) {
     cut(true)
     if nose { oval(0, y - 0.28, 0.48, 0.34) }
-    start(-width, y + 0.22)
-    bend(-width * 0.48, y + 1.18, 0, y + 0.05)
-    bend(width * 0.48, y + 1.18, width, y + 0.22)
-    stroke(0.84)
+    start(-width, y + 0.14)
+    bend(-width * 0.48, y + 1.02, 0, y + 0.02)
+    bend(width * 0.48, y + 1.02, width, y + 0.14)
+    stroke(lineWidth)
   }
 }

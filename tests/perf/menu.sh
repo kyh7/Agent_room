@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 seconds=${1:-601}
 mode=${2:-idle}
 avatar=${3:-bule}
-[[ "$avatar" =~ ^(bule|runner|kitten|usagi|hachi)$ ]] || exit 2
+[[ "$avatar" =~ ^(bule|runner|kitten|usagi|hachi|bear)$ ]] || exit 2
 [[ "$seconds" =~ ^[1-9][0-9]*$ && ("$mode" == idle || "$mode" == auto) ]] || exit 2
 work=$(mktemp -d /private/tmp/bule.XXXXXX)
 pid=

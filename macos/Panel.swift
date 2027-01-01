@@ -677,17 +677,17 @@ struct Panel: View {
         Spacer()
         Text("仅更换图标").font(.caption).foregroundStyle(.secondary)
       }.padding(.horizontal, 9)
-      HStack(spacing: 5) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
         ForEach(Self.avatarPreviews, id: \.0) { avatar, image in
           let selected = avatar == model.avatar
           Button {
             model.avatar = avatar
           } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
               Image(nsImage: image).renderingMode(.template)
               Text(avatar.name).font(.caption).lineLimit(1)
             }
-            .frame(maxWidth: .infinity).frame(height: 55)
+            .frame(maxWidth: .infinity).frame(height: 50)
             .background(
               RoundedRectangle(cornerRadius: 9)
                 .fill(selected ? Color.accentColor.opacity(0.19) : Color.primary.opacity(0.06))
