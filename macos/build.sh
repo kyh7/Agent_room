@@ -43,7 +43,16 @@ xcrun swiftc -swift-version 5 -O -whole-module-optimization -module-cache-path "
 xcrun swiftc -module-cache-path "$stage/modules" macos/Channel.swift macos/Portrait.swift macos/artwork/main.swift -o "$stage/artwork"
 "$stage/artwork" "$stage/BULE.iconset"
 iconutil -c icns "$stage/BULE.iconset" -o "$out/Resources/BULE.icns"
-codesign --force --sign - "$app"
+sign_id=${BULE_SIGN_IDENTITY:-}
+if [[ -z "$sign_id" ]]; then
+  if security find-identity -v -p codesigning 2>/dev/null | grep -Fq '"BULE Local"'; then
+    sign_id="BULE Local"
+  else
+    sign_id="-"
+  fi
+fi
+codesign --force --sign "$sign_id" "$app"
+echo "Signed with $sign_id"
 codesign --verify --deep --strict "$app"
 "$out/Helpers/node" --check "$out/Resources/service.mjs"
 test -s "$out/Resources/web/index.html"
