@@ -19,6 +19,7 @@
     "test:sync": "node tests/reconnect.js && node tests/shared.js",
     "restore": "node service/restore.js",
     "test:usage": "bash tests/usage/build.sh",
+    "test:fireworks": "bash tests/fireworks/build.sh",
     "test:paired": "node tests/paired.js",
     "test:weather": "bash tests/weather/build.sh",
     "clean": "node scripts/clean.js",

@@ -32,7 +32,29 @@ final class Model: ObservableObject {
   @Published var sound = UserDefaults.standard.bool(forKey: "sound") {
     didSet { UserDefaults.standard.set(sound, forKey: "sound") }
   }
+  @Published var celebrateFireworks =
+    UserDefaults.standard.object(forKey: "celebrateFireworks") as? Bool ?? true
+  {
+    didSet {
+      if !Config.test { UserDefaults.standard.set(celebrateFireworks, forKey: "celebrateFireworks") }
+    }
+  }
+  @Published var fireworkVolume =
+    UserDefaults.standard.object(forKey: "fireworkVolume") as? Double ?? 0.65
+  {
+    didSet {
+      let clamped = min(1, max(0, fireworkVolume))
+      if clamped != fireworkVolume {
+        fireworkVolume = clamped
+        return
+      }
+      if !Config.test { UserDefaults.standard.set(clamped, forKey: "fireworkVolume") }
+      fireworkVolumeChanged?(clamped)
+    }
+  }
   var refresh: (() -> Void)?
+  var startFireworks: (() -> Void)?
+  var fireworkVolumeChanged: ((Double) -> Void)?
   let channel = Channel()
   func act(_ action: String) {
     channel.send(["op": "act", "action": action])
@@ -374,6 +396,9 @@ struct Panel: View {
       ) { item in
         row(item[0], item[1], arrow: false) { model.act(item[2]) }
       }.disabled(room?.timer != nil || !model.connected)
+      Divider().padding(.vertical, 4)
+      row("fireworks", "放烟花", arrow: false) { model.startFireworks?() }
+        .disabled(room?.timer != nil)
     }
   }
   var journal: some View {
@@ -454,6 +479,18 @@ struct Panel: View {
       preferenceSwitch(
         "power.circle", "登录时自动启动", isOn: Binding(get: { model.login }, set: model.setLogin))
       preferenceSwitch("bell", "专注完成提示音", isOn: $model.sound)
+      preferenceSwitch("fireworks", "专注庆祝烟花", isOn: $model.celebrateFireworks)
+      HStack(spacing: 10) {
+        Image(systemName: model.fireworkVolume <= 0.005 ? "speaker.slash" : "speaker.wave.2")
+          .frame(width: 19).foregroundStyle(.secondary).accessibilityHidden(true)
+        Text("烟花音量")
+        Slider(value: $model.fireworkVolume, in: 0...1)
+          .controlSize(.small)
+          .accessibilityLabel("烟花音量")
+        Text("\(Int((model.fireworkVolume * 100).rounded()))%")
+          .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+          .frame(width: 34, alignment: .trailing)
+      }.padding(.horizontal, 9).frame(height: 37)
       Divider().padding(.vertical, 7)
       preferenceSwitch(
         "pawprint", "自由探索",

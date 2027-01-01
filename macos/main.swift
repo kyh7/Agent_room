@@ -10,6 +10,7 @@ func png(_ image: NSImage, _ path: String) {
 @MainActor final class Delegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private let model = Model()
   private lazy var localWeather = LocalWeather(channel: model.channel)
+  private lazy var fireworks = FireworksController(volume: model.fireworkVolume)
   private var status: NSStatusItem!
   private let panel = NSPopover()
   private var timer: Timer?
@@ -41,6 +42,12 @@ func png(_ image: NSImage, _ path: String) {
     panel.behavior = .transient
     panel.delegate = self
     model.refresh = { [weak self] in self?.paint() }
+    model.fireworkVolumeChanged = { [weak self] value in self?.fireworks.setVolume(value) }
+    model.startFireworks = { [weak self] in
+      guard let self else { return }
+      self.panel.performClose(nil)
+      self.fireworks.enterFreeMode()
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
@@ -128,9 +135,15 @@ func png(_ image: NSImage, _ path: String) {
     scheduleUsage()
     paint()
   }
-  func applicationWillTerminate(_ notification: Notification) { sampleUsage(flush: true) }
+  func applicationWillTerminate(_ notification: Notification) {
+    fireworks.stopImmediately()
+    sampleUsage(flush: true)
+  }
   @objc private func powerChanged() {
-    if suspended && panel.isShown { panel.performClose(nil) }
+    if suspended {
+      if panel.isShown { panel.performClose(nil) }
+      fireworks.stopImmediately()
+    }
     reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     model.powerSaving = suspended || ProcessInfo.processInfo.isLowPowerModeEnabled
     scheduleUsage()
@@ -174,6 +187,10 @@ func png(_ image: NSImage, _ path: String) {
     paint()
   }
   @objc func toggle() {
+    if fireworks.isFreeMode {
+      fireworks.exitFreeMode()
+      return
+    }
     if panel.isShown {
       panel.performClose(nil)
       return
@@ -207,8 +224,12 @@ func png(_ image: NSImage, _ path: String) {
       }
       if !model.connected { model.connected = true }
       if !model.error.isEmpty { model.error = "" }
-      if state.event.action == "celebrate" && old?.timer != nil && model.sound && !Config.test {
-        NSSound(named: "Glass")?.play()
+      if state.event.action == "celebrate" && old?.timer?.kind == "focus" && !Config.test {
+        let playedFireworkAudio =
+          !suspended && model.celebrateFireworks && fireworks.playCelebration()
+        if model.sound && !playedFireworkAudio {
+          NSSound(named: "Glass")?.play()
+        }
       }
       paint()
       if paired { verifyPair(state) } else if Config.test { verify(state) }
