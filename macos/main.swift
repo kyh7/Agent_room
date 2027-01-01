@@ -19,6 +19,8 @@ func png(_ image: NSImage, _ path: String) {
   private var usage = ScreenUsage(
     file: URL(fileURLWithPath: Config.directory).appendingPathComponent("screen-time.json"))
   private var usageTimer: Timer?
+  private lazy var keystrokes = KeystrokeMonitor(
+    file: URL(fileURLWithPath: Config.directory).appendingPathComponent("keystrokes.json"))
   private var nearIdleLimit = false
   private var unattended = false
   private var animationClock = MenuAvatar.AnimationClock()
@@ -56,6 +58,32 @@ func png(_ image: NSImage, _ path: String) {
       guard let self else { return }
       self.panel.performClose(nil)
       self.fireworks.enterFreeMode()
+    }
+    keystrokes.onChange = { [weak self] today, total, authorized, saveFailed in
+      guard let self else { return }
+      if self.model.keystrokesToday != today { self.model.keystrokesToday = today }
+      if self.model.keystrokesTotal != total { self.model.keystrokesTotal = total }
+      if self.model.keystrokesAuthorized != authorized { self.model.keystrokesAuthorized = authorized }
+      if self.model.keystrokesSaveFailed != saveFailed { self.model.keystrokesSaveFailed = saveFailed }
+      if self.model.keystrokesExpanded { self.model.refreshKeystrokeSeries() }
+    }
+    model.keystrokeSeriesProvider = { [weak self] days in
+      self?.keystrokes.series(last: days) ?? []
+    }
+    model.keystrokesPausedChanged = { [weak self] _ in
+      self?.syncKeystrokes()
+    }
+    model.requestKeystrokeAccess = { [weak self] in
+      KeystrokeMonitor.requestAuthorization()
+      KeystrokeMonitor.openInputMonitoringSettings()
+      self?.syncKeystrokes()
+    }
+    if !Config.test && Bundle.main.bundleIdentifier == "local.foiberh.bule"
+      && !model.keystrokesPaused && !KeystrokeMonitor.isAuthorized
+      && !UserDefaults.standard.bool(forKey: "keystrokePermissionRequested")
+    {
+      UserDefaults.standard.set(true, forKey: "keystrokePermissionRequested")
+      KeystrokeMonitor.requestAuthorization()
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
@@ -132,21 +160,29 @@ func png(_ image: NSImage, _ path: String) {
     RunLoop.main.add(next, forMode: .common)
     usageTimer = next
   }
+  private func syncKeystrokes() {
+    keystrokes.syncState(
+      paused: model.keystrokesPaused, suspended: suspended, uiVisible: model.panelVisible)
+  }
   func popoverDidShow(_ notification: Notification) {
     model.panelVisible = true
     scheduleUsage()
+    syncKeystrokes()
     paint()
   }
   func popoverDidClose(_ notification: Notification) {
     model.panelVisible = false
+    model.keystrokesExpanded = false
     panel.contentViewController = nil
     if model.page == "journal" { model.page = "main" }
     scheduleUsage()
+    syncKeystrokes()
     paint()
   }
   func applicationWillTerminate(_ notification: Notification) {
     fireworks.stopImmediately()
     sampleUsage(flush: true)
+    keystrokes.flush(force: true)
   }
   @objc private func powerChanged() {
     if suspended {
@@ -156,16 +192,21 @@ func png(_ image: NSImage, _ path: String) {
     reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     model.powerSaving = suspended || ProcessInfo.processInfo.isLowPowerModeEnabled
     scheduleUsage()
+    syncKeystrokes()
     paint()
   }
   @objc private func lockChanged(_ notification: Notification) {
     let locked = notification.name.rawValue == "com.apple.screenIsLocked"
-    if locked { sampleUsage(flush: true) }
+    if locked {
+      sampleUsage(flush: true)
+      keystrokes.flush(force: true)
+    }
     screenLocked = locked
     resumeIfVisible()
   }
   @objc func sleepScreen(_ notification: Notification) {
     sampleUsage(flush: true)
+    keystrokes.flush(force: true)
     switch notification.name {
     case NSWorkspace.willSleepNotification:
       model.channel.send(["op": "flush"])
@@ -192,6 +233,7 @@ func png(_ image: NSImage, _ path: String) {
   }
   @objc private func clockChanged() {
     sampleUsage()
+    keystrokes.refreshDay()
     model.channel.send(["op": "refresh"])
     paint()
   }
@@ -205,7 +247,9 @@ func png(_ image: NSImage, _ path: String) {
       return
     }
     model.page = "main"
+    model.keystrokesExpanded = false
     sampleUsage()
+    keystrokes.refreshDay()
     model.screenSeconds = usage.seconds
     model.now = Date()
     let host = NSHostingController(rootView: Panel(model: model))

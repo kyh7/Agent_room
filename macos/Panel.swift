@@ -15,6 +15,27 @@ final class Model: ObservableObject {
   var screenSeconds = 0
   @Published var now = Date()
   @Published var usageSaveFailed = false
+  @Published var keystrokesToday = 0
+  @Published var keystrokesTotal = 0
+  @Published var keystrokesAuthorized = true
+  @Published var keystrokesSaveFailed = false
+  @Published var keystrokesExpanded = false {
+    didSet {
+      if keystrokesExpanded { refreshKeystrokeSeries() }
+    }
+  }
+  @Published var keystrokesRange = 7 {
+    didSet {
+      if keystrokesExpanded { refreshKeystrokeSeries() }
+    }
+  }
+  @Published var keystrokesSeries: [KeystrokeDay] = []
+  @Published var keystrokesPaused = UserDefaults.standard.bool(forKey: "keystrokesPaused") {
+    didSet {
+      if !Config.test { UserDefaults.standard.set(keystrokesPaused, forKey: "keystrokesPaused") }
+      keystrokesPausedChanged?(keystrokesPaused)
+    }
+  }
   @Published var login = false
   @Published var minutes = 25
   @Published var avatar = MenuAvatar(rawValue: UserDefaults.standard.string(forKey: "menuAvatar") ?? "") ?? .bule {
@@ -64,6 +85,12 @@ final class Model: ObservableObject {
   var startFireworks: (() -> Void)?
   var fireworkVolumeChanged: ((Double) -> Void)?
   var fireworkStyleChanged: ((String) -> Void)?
+  var keystrokesPausedChanged: ((Bool) -> Void)?
+  var requestKeystrokeAccess: (() -> Void)?
+  var keystrokeSeriesProvider: ((Int) -> [KeystrokeDay])?
+  func refreshKeystrokeSeries() {
+    keystrokesSeries = keystrokeSeriesProvider?(keystrokesRange) ?? []
+  }
   let channel = Channel()
   func act(_ action: String) {
     channel.send(["op": "act", "action": action])
@@ -97,12 +124,18 @@ private struct Hover: ButtonStyle {
 struct Panel: View {
   @ObservedObject var model: Model
   @Environment(\.accessibilityReduceMotion) var reduce
+  @State private var hoveredKeystrokeDay: String?
+  @State private var keystrokeHover = false
   let honey = Color(red: 1, green: 0.80, blue: 0.48)
+  let indigo = Color(red: 0.30, green: 0.38, blue: 0.63)
   var room: Room? { model.room }
-  var duration: String {
-    let n = room?.today ?? 0
-    if n < 60 { return "\(n) 分钟" }
-    return "\(n/60) 小时" + (n % 60 == 0 ? "" : " \(n%60) 分")
+  private static let countFormatter: NumberFormatter = {
+    let f = NumberFormatter()
+    f.numberStyle = .decimal
+    return f
+  }()
+  private static func countText(_ value: Int) -> String {
+    countFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
   }
   var sky: String {
     switch room?.weather {
@@ -322,15 +355,201 @@ struct Panel: View {
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.82)
     }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
   }
+  private var keystrokeStat: some View {
+    Button {
+      hoveredKeystrokeDay = nil
+      if reduce {
+        model.keystrokesExpanded.toggle()
+      } else {
+        withAnimation(.easeInOut(duration: 0.18)) { model.keystrokesExpanded.toggle() }
+      }
+    } label: {
+      VStack(spacing: 4) {
+        HStack(spacing: 3) {
+          Image(systemName: "keyboard").accessibilityHidden(true)
+          Text("今日敲击")
+          Image(systemName: "chevron.down")
+            .font(.system(size: 8, weight: .semibold))
+            .rotationEffect(.degrees(model.keystrokesExpanded ? 180 : 0))
+            .accessibilityHidden(true)
+        }.font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 3) {
+          Text(Self.countText(model.keystrokesToday))
+            .font(.system(size: 14, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(model.keystrokesPaused ? .secondary : .primary)
+            .lineLimit(1).minimumScaleFactor(0.75)
+          if model.keystrokesPaused {
+            Text("已暂停")
+              .font(.system(size: 9, weight: .medium))
+              .padding(.horizontal, 4).padding(.vertical, 1)
+              .background(Capsule().fill(Color.orange.opacity(0.18)))
+              .foregroundStyle(.orange)
+          }
+        }
+      }
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 3)
+      .background(
+        RoundedRectangle(cornerRadius: 8)
+          .fill(Color.primary.opacity(model.keystrokesExpanded ? 0.08 : keystrokeHover ? 0.06 : 0))
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { keystrokeHover = $0 }
+    .help("点击展开历史累计与最近 7 天 / 30 天敲击统计。仅统计次数，不记录具体按键。")
+    .accessibilityLabel("今日敲击 \(model.keystrokesToday) 次\(model.keystrokesPaused ? "，已暂停" : "")")
+    .accessibilityHint("点击展开历史累计与柱状图")
+  }
   private var statistics: some View {
     HStack(spacing: 0) {
       statistic("heart", "相伴天数", "\(room?.days ?? 0) 天")
       Divider().frame(height: 24)
-      statistic("timer", "今日专注", duration)
+      keystrokeStat
       Divider().frame(height: 24)
       statistic("desktopcomputer", "今日在屏前", ScreenUsage.clock(model.screenSeconds))
         .help("今天使用 Mac 的时长（时:分:秒）。BULE 运行时统计，锁屏、休眠或连续 5 分钟无操作后暂停。")
     }.padding(.vertical, 5)
+  }
+  private var keystrokeAccessNotice: some View {
+    HStack(spacing: 6) {
+      Image(systemName: "hand.raised.fill").foregroundStyle(.orange).font(.caption)
+      Text("需要「输入监控」权限以统计敲击").font(.caption).foregroundStyle(.secondary)
+        .lineLimit(1).minimumScaleFactor(0.85)
+      Spacer(minLength: 4)
+      Button("去授权") { model.requestKeystrokeAccess?() }
+        .buttonStyle(.bordered).controlSize(.mini)
+    }
+    .padding(.horizontal, 8).padding(.vertical, 6)
+    .background(RoundedRectangle(cornerRadius: 9).fill(Color.orange.opacity(0.10)))
+  }
+  private var keystrokeDrawer: some View {
+    let series = model.keystrokesSeries
+    let maxCount = max(1, series.map(\.count).max() ?? 1)
+    let rangeSum = series.reduce(0) { $0 + $1.count }
+    let activeDay = series.first { $0.key == hoveredKeystrokeDay }
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 5) {
+            Text("历史累计").font(.caption).foregroundStyle(.secondary)
+            if model.keystrokesPaused {
+              Text("已暂停")
+                .font(.system(size: 10, weight: .medium))
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Capsule().fill(Color.orange.opacity(0.18)))
+                .foregroundStyle(.orange)
+            }
+          }
+          Text(Self.countText(model.keystrokesTotal))
+            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        Spacer(minLength: 4)
+        HStack(spacing: 2) {
+          ForEach([7, 30], id: \.self) { days in
+            let selected = model.keystrokesRange == days
+            Button("\(days)天") {
+              hoveredKeystrokeDay = nil
+              model.keystrokesRange = days
+            }
+            .buttonStyle(.plain)
+            .font(.caption.weight(selected ? .semibold : .regular))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(
+              Capsule().fill(selected ? indigo.opacity(0.85) : Color.clear)
+            )
+            .foregroundStyle(selected ? .white : .secondary)
+          }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+      }
+      HStack {
+        if let day = activeDay {
+          Text("\(day.isToday ? "今天 · " : "")\(day.dateLabel)  \(Self.countText(day.count)) 次")
+            .foregroundStyle(.primary)
+        } else {
+          Text("近 \(model.keystrokesRange) 天合计 \(Self.countText(rangeSum)) 次")
+            .foregroundStyle(.secondary)
+        }
+        Spacer()
+        Text("仅统计次数").foregroundStyle(.tertiary)
+      }.font(.caption2).monospacedDigit()
+      keystrokeChart(series: series, maxCount: maxCount)
+      if !model.keystrokesAuthorized && !model.keystrokesPaused {
+        Divider()
+        HStack(spacing: 6) {
+          Text("需在「输入监控」允许 BULE，授权后若未生效请重启。").font(.caption2).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 4)
+          Button("去授权") { model.requestKeystrokeAccess?() }
+            .buttonStyle(.bordered).controlSize(.mini)
+        }
+      }
+    }
+    .padding(10)
+    .background(
+      RoundedRectangle(cornerRadius: 12)
+        .fill(Color.primary.opacity(0.055))
+        .overlay(
+          RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+    )
+  }
+  private func keystrokeChart(series: [KeystrokeDay], maxCount: Int) -> some View {
+    let spacing: CGFloat = model.keystrokesRange == 7 ? 7 : 2
+    let radius: CGFloat = model.keystrokesRange == 7 ? 4 : 2
+    return VStack(spacing: 4) {
+      HStack(alignment: .bottom, spacing: spacing) {
+        ForEach(series) { day in
+          let ratio = Double(day.count) / Double(maxCount)
+          let barHeight: CGFloat = day.count == 0 ? 2 : max(4, CGFloat(ratio) * 64)
+          let hovered = hoveredKeystrokeDay == day.key
+          let fill: Color =
+            hovered ? honey
+            : day.isToday ? indigo
+            : Color.primary.opacity(day.count > 0 ? 0.28 : 0.10)
+          VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            RoundedRectangle(cornerRadius: radius)
+              .fill(fill)
+              .frame(height: barHeight)
+          }
+          .frame(maxWidth: .infinity).frame(height: 64)
+          .contentShape(Rectangle())
+          .onHover { over in
+            if over {
+              hoveredKeystrokeDay = day.key
+            } else if hoveredKeystrokeDay == day.key {
+              hoveredKeystrokeDay = nil
+            }
+          }
+        }
+      }
+      if model.keystrokesRange == 7 {
+        HStack(spacing: 7) {
+          ForEach(series) { day in
+            Text(day.shortLabel)
+              .font(.system(size: 10, weight: day.isToday ? .semibold : .regular))
+              .foregroundStyle(day.isToday ? .primary : .secondary)
+              .frame(maxWidth: .infinity)
+          }
+        }
+      } else if let first = series.first, let last = series.last {
+        let mid = series[series.count / 2]
+        HStack {
+          Text(first.dateLabel)
+          Spacer()
+          Text(mid.dateLabel)
+          Spacer()
+          Text("今天")
+        }.font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+          .accessibilityLabel("\(first.dateLabel) 至 \(last.dateLabel)")
+      }
+    }
   }
   var main: some View {
     Group {
@@ -339,8 +558,16 @@ struct Panel: View {
         Text(status).font(.caption).foregroundStyle(.secondary)
       }
       statistics
+      if model.keystrokesExpanded {
+        keystrokeDrawer
+      } else if !model.keystrokesAuthorized && !model.keystrokesPaused {
+        keystrokeAccessNotice
+      }
       if model.usageSaveFailed {
         Text("屏前时长暂未保存，正在重试").font(.caption).foregroundStyle(.orange)
+      }
+      if model.keystrokesSaveFailed {
+        Text("键盘统计暂未保存，正在重试").font(.caption).foregroundStyle(.orange)
       }
       focus.disabled(!model.connected)
       Divider()
@@ -386,7 +613,7 @@ struct Panel: View {
           model.timer("start")
         } label: {
           Label("开始专注", systemImage: "timer").fontWeight(.medium).frame(maxWidth: .infinity)
-        }.buttonStyle(.borderedProminent).tint(Color(red: 0.30, green: 0.38, blue: 0.63))
+        }.buttonStyle(.borderedProminent).tint(indigo)
         Picker("", selection: $model.minutes) {
           ForEach([1, 5, 15, 25, 45, 60, 90, 120], id: \.self) { Text("\($0) 分钟").tag($0) }
         }.labelsHidden().frame(width: 98)
@@ -487,6 +714,9 @@ struct Panel: View {
       Divider().padding(.vertical, 7)
       preferenceSwitch(
         "power.circle", "登录时自动启动", isOn: Binding(get: { model.login }, set: model.setLogin))
+      preferenceSwitch(
+        "keyboard", "统计键盘敲击",
+        isOn: Binding(get: { !model.keystrokesPaused }, set: { model.keystrokesPaused = !$0 }))
       preferenceSwitch("bell", "专注完成提示音", isOn: $model.sound)
       preferenceSwitch("fireworks", "专注庆祝烟花", isOn: $model.celebrateFireworks)
       HStack(spacing: 0) {
